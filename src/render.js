@@ -10,6 +10,8 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const V = window.__ASSET_V || 1;
 const img = (src) => { const i = new Image(); i.src = `assets/${src}?v=${V}`; return i; };
 const SHEETS = { heroes: img('heroes.png'), enemies: img('enemies.png'), bosses: img('bosses.png'), busts: img('portraits.png') };
+const TERRAIN = img('arena_terrain.webp');
+const terrainPatterns = new Map();
 const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, { ...v, img: img(v.file), combatImg: v.combat ? img(v.combat.file) : null, runImg: v.run ? img(v.run.file) : null, lowDashImg: v.lowDash ? img(v.lowDash.file) : null }]));
 const ready = (i) => i.complete && i.naturalWidth > 0;
 const FONT = '"Black Han Sans", "Noto Sans KR", sans-serif';
@@ -43,9 +45,9 @@ function buildNebula() {
   c.width = VIEW_W; c.height = VIEW_H;
   const g = c.getContext('2d');
   const bg = g.createLinearGradient(0, 0, 0, VIEW_H);
-  bg.addColorStop(0, '#07051a'); bg.addColorStop(0.5, '#0d0824'); bg.addColorStop(1, '#05030f');
+  bg.addColorStop(0, '#081119'); bg.addColorStop(0.5, '#111c24'); bg.addColorStop(1, '#070c13');
   g.fillStyle = bg; g.fillRect(0, 0, VIEW_W, VIEW_H);
-  for (const [x, y, r, col] of [[160, 120, 260, 'rgba(124,77,255,.16)'], [820, 520, 300, 'rgba(41,182,246,.10)'], [700, 90, 200, 'rgba(236,64,122,.08)'], [240, 560, 220, 'rgba(0,229,255,.07)'], [480, 320, 380, 'rgba(98,0,234,.08)']]) {
+  for (const [x, y, r, col] of [[160,120,280,'rgba(75,119,126,.13)'],[820,520,350,'rgba(75,126,146,.14)'],[700,90,240,'rgba(125,84,71,.10)'],[240,560,290,'rgba(41,109,115,.10)'],[480,320,390,'rgba(88,78,120,.09)']]) {
     const gr = g.createRadialGradient(x, y, 0, x, y, r);
     gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = gr; g.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -77,11 +79,42 @@ function themeOf(key) {
   const C = CHAPTERS[ch];
   return { floor: C.floor, wall: C.wall, wallTop: C.wallTop, cliff: ['#2a2016', '#221a2c', '#2b1610', '#1c2a38'][ch] || '#222', deco: ['grass', 'bone', 'ember', 'snow'][ch] || 'grass', snow: !!C.snow };
 }
+// 소재 경계의 얇은 영역을 서로 섞어서 반복할 때 이음새를 줄인다.
+// 맵 그리드/충돌과 완전히 분리된 그림 전용 레이어이다.
+function terrainPattern(g, index, size=384) {
+  if (!ready(TERRAIN)) return null;
+  const key=index+'|'+size;
+  let tile=terrainPatterns.get(key);
+  if(!tile){
+    const c=document.createElement('canvas');c.width=c.height=size;
+    const p=c.getContext('2d'),sw=TERRAIN.naturalWidth/3,sh=TERRAIN.naturalHeight/2;
+    p.imageSmoothingEnabled=true;p.imageSmoothingQuality='high';
+    p.drawImage(TERRAIN,(index%3)*sw+3,Math.floor(index/3)*sh+3,sw-6,sh-6,0,0,size,size);
+    const pixels=p.getImageData(0,0,size,size),data=pixels.data,band=Math.round(size*.12);
+    // 양쪽 끝은 각각 반대쪽 가장자리와 50%에서 시작해 안쪽으로 부드럽게 페이드.
+    for(let axis=0;axis<2;axis++){
+      const src=new Uint8ClampedArray(data);
+      for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+        const t=axis===0?x:y,dist=Math.min(t,size-1-t);
+        if(dist>=band)continue;
+        let a=(1-dist/band);a=.5*a*a*(3-2*a);
+        const i=(y*size+x)*4,j=axis===0?(y*size+size-1-x)*4:((size-1-y)*size+x)*4;
+        for(let ch=0;ch<3;ch++)data[i+ch]=src[i+ch]*(1-a)+src[j+ch]*a;
+      }
+    }
+    p.putImageData(pixels,0,0);
+    terrainPatterns.set(key,c);tile=c;
+  }
+  return g.createPattern(tile,'repeat');
+}
 function buildMap(rows, key) {
   const th = themeOf(key);
   const c = document.createElement('canvas');
   c.width = VIEW_W; c.height = VIEW_H;
   const g = c.getContext('2d');
+  g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+  const floorArt=terrainPattern(g, ['grass','bone','ember','snow','sand'].indexOf(th.deco));
+  const wallArt=terrainPattern(g,5,160);
   const at = (x, y) => (rows[y] && rows[y][x]) || 'o';
   const solid = (x, y) => at(x, y) !== 'o';
   const isWall = (x, y) => at(x, y) === '#';
@@ -92,35 +125,35 @@ function buildMap(rows, key) {
     const gr = g.createLinearGradient(0, py, 0, py + 26);
     gr.addColorStop(0, th.cliff); gr.addColorStop(0.55, 'rgba(20,12,30,.85)'); gr.addColorStop(1, 'rgba(10,6,20,0)');
     g.fillStyle = gr; g.fillRect(px, py, TILE, 26);
-    g.fillStyle = 'rgba(0,0,0,.25)';
-    for (let i = 0; i < 4; i++) g.fillRect(px + 3 + i * 8 + hash(x, i) * 3, py + 2, 2, 8 + hash(i, y) * 8);
-    g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(px, py, TILE, 2);
+    // 절벽에 층리와 균열을 그려 공허와 확실히 구분한다.
+    if(wallArt){g.globalAlpha=.35;g.fillStyle=wallArt;g.fillRect(px,py,TILE,14);g.globalAlpha=1;g.fillStyle=gr;g.fillRect(px,py+4,TILE,22);}
+    g.strokeStyle='rgba(12,10,13,.44)';g.lineWidth=1.2;
+    for(let i=0;i<3;i++){
+      const cx=px+4+i*9+hash(x,i)*5;
+      g.beginPath();g.moveTo(cx,py+2);g.lineTo(cx-2,py+7);g.lineTo(cx+1,py+13+hash(i,y)*6);g.stroke();
+    }
+    g.fillStyle='rgba(225,202,169,.10)';g.fillRect(px,py,TILE,1.5);
   }
-  // 바닥
+  // 지면: 연속된 소재 위에 약한 테마 색을 얹고, 바닥의 격자선은 제거.
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     if (!solid(x, y)) continue;
-    const px = x * TILE, py = y * TILE;
-    g.fillStyle = th.floor[(x + y) % 2];
-    g.fillRect(px, py, TILE, TILE);
-    const h = hash(x, y);
-    g.fillStyle = 'rgba(0,0,0,.12)';
-    g.fillRect(px, py + TILE - 1, TILE, 1); g.fillRect(px + TILE - 1, py, 1, TILE);
-    g.fillStyle = 'rgba(255,255,255,.035)';
-    g.fillRect(px + 1, py + 1, TILE - 3, 1);
-    if (h < 0.25) { g.fillStyle = 'rgba(0,0,0,.15)'; g.fillRect(px + 6 + h * 40, py + 10 + h * 30, 6, 2); }
-    const h2 = hash(x + 9, y + 3);
-    if (h2 < 0.12 && at(x, y) === '.') {
-      if (th.deco === 'grass') { g.fillStyle = '#3d5a35'; for (let i = 0; i < 3; i++) g.fillRect(px + 8 + i * 4, py + 18 - (i % 2) * 3, 2, 5 + (i % 2) * 3); g.fillStyle = '#e57373'; if (h2 < 0.04) g.fillRect(px + 20, py + 14, 3, 3); }
-      else if (th.deco === 'bone') { g.fillStyle = '#9e98b0'; g.fillRect(px + 9, py + 16, 12, 2); g.fillRect(px + 8, py + 15, 2, 4); g.fillRect(px + 20, py + 15, 2, 4); }
-      else if (th.deco === 'ember') { g.fillStyle = '#3e1f17'; g.fillRect(px + 6, py + 12, 14, 2); g.fillRect(px + 12, py + 12, 2, 10); g.fillStyle = '#ff7043'; if (h2 < 0.05) g.fillRect(px + 18, py + 20, 2, 2); }
-      else if (th.deco === 'sand') { g.fillStyle = 'rgba(255,224,178,.08)'; g.fillRect(px + 4, py + 8, 20, 2); }
-      else if (th.deco === 'snow') { g.fillStyle = 'rgba(240,248,255,.55)'; g.beginPath(); g.ellipse(px + 16, py + 18, 9 + h2 * 30, 4, 0, 0, TAU); g.fill(); g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(px + 10, py + 16, 4, 1); }
+    const px=x*TILE,py=y*TILE;
+    g.fillStyle=th.floor[0];g.fillRect(px,py,TILE,TILE);
+    if(floorArt){
+      g.globalAlpha=th.snow ? .62 : .83;g.fillStyle=floorArt;g.fillRect(px,py,TILE,TILE);g.globalAlpha=1;
+    }else{
+      g.fillStyle=th.floor[(x+y)%2];g.fillRect(px,py,TILE,TILE);
     }
-    // 가장자리 테두리 (섬처럼 보이게)
-    if (!solid(x, y - 1)) { g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(px, py, TILE, 2); }
-    if (!solid(x - 1, y)) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px, py, 2, TILE); }
-    if (!solid(x + 1, y)) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px + TILE - 2, py, 2, TILE); }
-    if (!solid(x, y + 1)) { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(px, py + TILE - 3, TILE, 3); }
+    // 이동 가능한 지형의 끝을 명확하게 표시 (실제 칸 경계 유지).
+    const edges=[[!solid(x,y-1),px,py,px+TILE,py,0,1],[!solid(x,y+1),px,py+TILE,px+TILE,py+TILE,0,-1],[!solid(x-1,y),px,py,px,py+TILE,1,0],[!solid(x+1,y),px+TILE,py,px+TILE,py+TILE,-1,0]];
+    for(const [on,x1,y1,x2,y2,nx,ny] of edges){
+      if(!on)continue;
+      const shade=g.createLinearGradient(x1,y1,x1+nx*9,y1+ny*9);
+      shade.addColorStop(0,'rgba(6,7,9,.7)');shade.addColorStop(.22,'rgba(6,7,9,.45)');shade.addColorStop(1,'rgba(6,7,9,0)');
+      g.fillStyle=shade;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.lineTo(x2+nx*9,y2+ny*9);g.lineTo(x1+nx*9,y1+ny*9);g.closePath();g.fill();
+      g.beginPath();g.moveTo(x1+nx*1.5,y1+ny*1.5);g.lineTo(x2+nx*1.5,y2+ny*1.5);
+      g.strokeStyle=th.snow?'rgba(207,235,255,.45)':'rgba(218,195,153,.31)';g.lineWidth=1.4;g.stroke();
+    }
   }
   if (th.sand) {
     g.save(); g.beginPath();
@@ -144,24 +177,36 @@ function buildMap(rows, key) {
       g.fillStyle = '#8e2a2a'; g.fillRect(sx + 3, sy + 1, 2, 2);
     }
   }
-  // 벽 (윗면 + 앞면)
+  // 벽: 별도 석재 소재, 경계의 윤곽선과 입체적인 앞면으로 충돌 영역을 구분한다.
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-    if (!isWall(x, y)) continue;
-    const px = x * TILE, py = y * TILE;
-    const front = !isWall(x, y + 1) && y + 1 < ROWS;
-    g.fillStyle = th.wallTop; g.fillRect(px, py, TILE, TILE);
-    g.fillStyle = 'rgba(0,0,0,.18)';
-    g.fillRect(px, py + 15, TILE, 1);
-    g.fillRect(px + ((y % 2) ? 8 : 22), py, 1, 15); g.fillRect(px + ((y % 2) ? 22 : 8), py + 16, 1, 16);
-    g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(px, py, TILE, 1);
-    if (!isWall(x, y - 1)) { g.fillStyle = 'rgba(255,255,255,.15)'; g.fillRect(px, py, TILE, 2); }
-    if (th.snow) { g.fillStyle = 'rgba(240,248,255,.85)'; g.fillRect(px, py, TILE, 5); for (let i = 0; i < 4; i++) g.fillRect(px + i * 8 + 2, py + 5, 4, 1 + ((x + i) % 3)); }
-    if (front) {
-      g.fillStyle = th.wall; g.fillRect(px, py + 18, TILE, 14);
-      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(px, py + 24, TILE, 1);
-      g.fillRect(px + ((x % 2) ? 10 : 24), py + 18, 1, 6); g.fillRect(px + ((x % 2) ? 4 : 18), py + 25, 1, 7);
-      g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px, py + 30, TILE, 2);
-      if (solid(x, y + 1)) { g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(px, py + TILE, TILE, 6); }
+    if (!isWall(x,y)) continue;
+    const px=x*TILE,py=y*TILE,front=!isWall(x,y+1)&&y+1<ROWS;
+    g.fillStyle=th.wallTop;g.fillRect(px,py,TILE,TILE);
+    if(wallArt){g.globalAlpha=.62;g.fillStyle=wallArt;g.fillRect(px,py,TILE,TILE);g.globalAlpha=1;}
+    const shade=g.createLinearGradient(0,py,0,py+TILE);
+    shade.addColorStop(0,'rgba(230,217,190,.09)');shade.addColorStop(.55,'rgba(20,18,22,.01)');shade.addColorStop(1,'rgba(0,0,0,.21)');
+    g.fillStyle=shade;g.fillRect(px,py,TILE,TILE);
+    if(!isWall(x,y-1)){
+      g.fillStyle='rgba(8,9,12,.7)';g.fillRect(px,py,TILE,2);
+      g.fillStyle='rgba(240,225,197,.28)';g.fillRect(px,py+2,TILE,2);
+    }
+    for(const side of [-1,1])if(!isWall(x+side,y)){
+      const bx=side<0?px:px+TILE-2;g.fillStyle='rgba(7,9,12,.55)';g.fillRect(bx,py,2,TILE);
+    }
+    if(th.snow&&!isWall(x,y-1)){
+      g.fillStyle='rgba(226,242,255,.80)';g.beginPath();g.moveTo(px+1,py+2);g.lineTo(px+TILE-1,py+2);
+      g.quadraticCurveTo(px+TILE*.75,py+9,px+TILE*.5,py+6);
+      g.quadraticCurveTo(px+TILE*.25,py+9,px+1,py+5);g.closePath();g.fill();
+    }
+    if(front){
+      g.fillStyle=th.wall;g.fillRect(px,py+18,TILE,14);
+      if(wallArt){g.globalAlpha=.38;g.fillStyle=wallArt;g.fillRect(px,py+18,TILE,14);g.globalAlpha=1;}
+      const face=g.createLinearGradient(0,py+18,0,py+TILE);
+      face.addColorStop(0,'rgba(0,0,0,.35)');face.addColorStop(.18,'rgba(0,0,0,.1)');face.addColorStop(1,'rgba(0,0,0,.58)');
+      g.fillStyle=face;g.fillRect(px,py+18,TILE,14);
+      g.fillStyle='rgba(232,211,177,.26)';g.fillRect(px,py+17,TILE,1.5);
+      g.fillStyle='rgba(8,9,12,.72)';g.fillRect(px,py+TILE-2,TILE,2);
+      if(solid(x,y+1)){const shadow=g.createLinearGradient(0,py+TILE,0,py+TILE+8);shadow.addColorStop(0,'rgba(0,0,0,.36)');shadow.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=shadow;g.fillRect(px,py+TILE,TILE,8);}
     }
   }
   return { c, th };
@@ -912,8 +957,9 @@ export function createRenderer(canvas) {
   function drawHud(snap, me, now) {
     const meH = snap.h.find((h) => h.id === me);
     // 위 왼쪽: 진행 상황
-    ctx.fillStyle = 'rgba(8,6,18,.62)';
-    roundRect(10, 10, 300, 34, 8); ctx.fill();
+    ctx.fillStyle = 'rgba(12,18,22,.9)';
+    roundRect(10,10,300,34,6);ctx.fill();
+    ctx.strokeStyle='rgba(190,158,111,.55)';ctx.lineWidth=1;ctx.stroke();
     if (snap.sto) {
       const S = snap.sto;
       label(`${S.ch + 1}-${S.st + 1} ${CHAPTERS[S.ch].name}`, 20, 33, '#ffffff', 16, { align: 'left' });
@@ -935,9 +981,9 @@ export function createRenderer(canvas) {
       const danger = h.p >= 120 && h.al;
       ctx.save();
       const gr = ctx.createLinearGradient(0, py, 0, py + 54);
-      gr.addColorStop(0, h.id === me ? 'rgba(40,30,72,.88)' : 'rgba(14,10,28,.8)'); gr.addColorStop(1, 'rgba(6,4,14,.88)');
+      gr.addColorStop(0,h.id === me?'rgba(34,44,46,.94)':'rgba(24,30,33,.91)');gr.addColorStop(1,'rgba(8,12,15,.94)');
       ctx.fillStyle = gr; roundRect(px, py, pw, 54, 10); ctx.fill();
-      ctx.strokeStyle = danger ? `rgba(255,60,40,${0.6 + 0.4 * Math.sin(now / 90)})` : h.col; ctx.lineWidth = h.id === me ? 3 : 2; roundRect(px, py, pw, 54, 10); ctx.stroke();
+      ctx.strokeStyle = danger ? `rgba(255,60,40,${0.6 + 0.4 * Math.sin(now / 90)})` : h.col; ctx.lineWidth = h.id === me ? 2.2 : 1.4; roundRect(px, py, pw, 54, 10); ctx.stroke();
       ctx.restore();
       ctx.save(); ctx.beginPath(); roundRect(px + 4, py + 4, 46, 46, 8); ctx.clip();
       ctx.fillStyle = h.col + '33'; ctx.fillRect(px + 4, py + 4, 46, 46);
@@ -961,7 +1007,7 @@ export function createRenderer(canvas) {
     if (boss) {
       const B = BOSSES[boss[0]];
       const w = 360, x0 = 330, k = clamp(boss[1] / boss[2], 0, 1);
-      ctx.fillStyle = 'rgba(8,6,18,.75)'; roundRect(x0 - 8, 10, w + 16, 34, 8); ctx.fill();
+      ctx.fillStyle='rgba(12,18,22,.9)';roundRect(x0-8,10,w+16,34,6);ctx.fill();ctx.strokeStyle='rgba(190,158,111,.55)';ctx.lineWidth=1;ctx.stroke();
       ctx.fillStyle = '#3e0d16'; ctx.fillRect(x0, 30, w, 9);
       ctx.fillStyle = '#ef5350'; ctx.fillRect(x0, 30, w * k, 9);
       ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x0, 30, w * k, 2);
@@ -1082,7 +1128,7 @@ export function createRenderer(canvas) {
     // 땅이 무너지기·솟기 직전: 점점 커지는 땅울림
     if (bigWarn && warnT < 1.2) shake = Math.max(shake, (1.2 - warnT) * 5 * shakeMul);
     if (snap.mk && snap.mp) {
-      const key = snap.rid + '|' + snap.mk + '|' + snap.mv;
+      const key = snap.rid + '|' + snap.mk + '|' + snap.mv + '|' + Number(ready(TERRAIN));
       if (!mapCache.has(key)) { if (mapCache.size > 24) mapCache.clear(); mapCache.set(key, buildMap(snap.mp, snap.mk)); }
       curMap = mapCache.get(key);
       ctx.drawImage(curMap.c, 0, 0);
@@ -1168,9 +1214,18 @@ export function createRenderer(canvas) {
     drawReticle(snap, opt.target, now, dt);
     P.draw(ctx, 'normal');
     const myTeam = snap.h.find((h) => h.id === me)?.tm ?? 1;
-    // 투사체 색: 적은 빨강 계열, 아군은 파랑 계열로 물들여 그림 (편마다 따로 그린 뒤 색을 입혀 합침)
+    // 불꽃 투사체는 고유의 주황·황백색 외염을 보존하고 작은 바닥 표식으로 팀을 표시한다.
+    const naturalFire = (sh) => sh[6] === 'fire' && (sh[1] === 'fireball' || sh[1] === 'flame');
+    const isFoe = (sh) => sh[9] !== undefined ? sh[9] !== myTeam : !!sh[8];
+    for (const sh of snap.s.filter(naturalFire)) {
+      const [,look,x,y,,r]=sh, foe=isFoe(sh);
+      ctx.save();ctx.strokeStyle=foe?'#ff6d83':'#80cbff';ctx.globalAlpha=.9;ctx.lineWidth=1.6;
+      ctx.beginPath();ctx.ellipse(x,y+Math.max(9,r+3),Math.max(4,r*.76),Math.max(2,r*.29),0,0,TAU);ctx.stroke();ctx.restore();
+      drawShot(ctx,sh,now,P,dt);
+    }
+    // 나머지 투사체는 기존 팀별 색상 합성 유지.
     for (const foe of [true, false]) {
-      const list = snap.s.filter((sh) => { const tm = sh[9]; return (tm !== undefined ? tm !== myTeam : !!sh[8]) === foe; });
+      const list = snap.s.filter((sh) => !naturalFire(sh) && isFoe(sh) === foe);
       if (!list.length) continue;
       const L = shotLayer(foe ? 0 : 1);
       L.g.setTransform(1, 0, 0, 1, 0, 0); L.g.globalCompositeOperation = 'source-over'; L.g.globalAlpha = 1;

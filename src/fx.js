@@ -66,6 +66,80 @@ function star(ctx, x, y, r1, r2, n, rot, color) {
   ctx.closePath(); ctx.fill();
 }
 
+// 불꽃은 단색 발광 원 대신 굽이치는 혀 모양의 외염·내염을 그린다.
+// 시간과 seed로 연속적인 움직임을 만들고, 이펙트의 판정·수명은 바꾸지 않는다.
+function flameTongue(ctx, x, y, angle, length, width, phase, opacity = 1, heat = 1) {
+  if (length < 1 || width < 0.5 || opacity <= 0) return;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = clamp(opacity, 0, 1);
+  const bend = Math.sin(phase) * width * 0.63;
+  const curl = Math.cos(phase * 0.73 + 1.2) * width * 0.52;
+  const tip = length * (0.94 + 0.06 * Math.sin(phase * 1.2));
+  const outer = ctx.createLinearGradient(0, 0, tip, 0);
+  outer.addColorStop(0, heat > .8 ? '#fff4b0' : '#ffc153'); outer.addColorStop(.18, '#ffbd43');
+  outer.addColorStop(.48, '#ff721f'); outer.addColorStop(.78, '#df3215');
+  outer.addColorStop(1, 'rgba(156,35,18,.06)');
+  ctx.fillStyle = outer; ctx.beginPath();
+  ctx.moveTo(-width * .32, 0);
+  ctx.bezierCurveTo(-width * .17, -width * .72, length * .16, -width * .65, length * .35, -width * .46 + bend * .25);
+  ctx.bezierCurveTo(length * .60, -width * .23 + bend, length * .79, -width * .43 + curl, tip, bend + curl * .8);
+  ctx.bezierCurveTo(length * .73, width * .03 + curl, length * .59, width * .35 + bend, length * .43, width * .20 + bend * .4);
+  ctx.bezierCurveTo(length * .15, width * .72, -width * .25, width * .64, -width * .32, 0); ctx.fill();
+  const inner = ctx.createLinearGradient(0, 0, tip * .70, 0);
+  inner.addColorStop(0, heat > .8 ? '#fffdf0' : '#ffe08b'); inner.addColorStop(.25, heat > .8 ? '#fff2a0' : '#ffc45c');
+  inner.addColorStop(.58, '#ffb52f'); inner.addColorStop(1, 'rgba(255,91,16,0)');
+  ctx.fillStyle = inner; ctx.beginPath(); ctx.moveTo(-width * .22, 0);
+  ctx.bezierCurveTo(0, -width * .32, length * .18, -width * .36, length * .34, -width * .16 + bend * .25);
+  ctx.quadraticCurveTo(length * .57, -width * .12 + bend, length * .72, bend * .7 + curl * .4);
+  ctx.bezierCurveTo(length * .38, width * .19 + bend * .22, length * .10, width * .43, -width * .22, 0); ctx.fill();
+  ctx.restore();
+}
+function fireArc(ctx, x, y, radius, from, to, width, time, fade, seed = 0) {
+  const span = to - from;
+  if (Math.abs(span) < .015 || radius < 1 || fade <= 0) return;
+  const n = Math.max(5, Math.ceil(Math.abs(span) * 13));
+  const point = (u, side) => {
+    const a = from + span * u, taper = Math.pow(Math.sin(Math.PI * u), .55);
+    const ripple = (Math.sin(u * 26 - time * 16 + seed) + Math.sin(u * 51 + time * 9)) * width * .085 * taper;
+    const r = radius + ripple + side * width * taper;
+    return [x + Math.cos(a) * r, y + Math.sin(a) * r];
+  };
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = fade * .22; crescent(ctx, x, y, radius + width * .7, Math.min(from,to), Math.max(from,to), width * 1.9, '#e44214');
+  ctx.globalCompositeOperation = 'source-over';
+  for (const [out, inn, col, alpha] of [[.55,-.75,'#b82e16',.85],[.28,-.48,'#ff7a22',.96],[.04,-.22,'#ffd068',.98],[-.04,-.12,'#fff0bd',.9]]) {
+    ctx.globalAlpha = fade * alpha; ctx.fillStyle = col; ctx.beginPath();
+    for (let i = 0; i <= n; i++) { const [px,py] = point(i/n,out); if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py); }
+    for (let i=n;i>=0;i--) { const [px,py]=point(i/n,inn);ctx.lineTo(px,py); }
+    ctx.closePath();ctx.fill();
+  }
+  const tongues = Math.max(3, Math.ceil(Math.abs(span)*8));
+  for(let i=0;i<tongues;i++){
+    const u=(i+.45+.23*Math.sin(i*2.29+seed))/tongues, a=from+span*u, p=point(u,.23), wave=.56+.44*Math.sin(time*14+i*2.1+seed);
+    flameTongue(ctx,p[0],p[1],a-Math.sign(span)*.92,width*(.55+wave*1.65),width*(.22+wave*.44),time*13+i*2.7+seed,fade*(.57+.38*wave)*Math.sin(Math.PI*u)**.4,.65);
+  }
+  ctx.restore();
+}
+function fireBurst(ctx, x, y, r, progress, fade, T, seed) {
+  if (r < 1 || fade <= 0) return;
+  const spread = easeOut3(progress), R = r * (.2 + spread * .67);
+  ctx.save();ctx.globalCompositeOperation='lighter';
+  glow(ctx,x,y,r*(.65+spread*.52),'#ff4c15',fade*.55);
+  if(progress<.19)glow(ctx,x,y,r*.72,'#fff2bd',1-progress/.19);
+  ctx.globalCompositeOperation='source-over';
+  for(let i=0;i<12;i++){
+    const a=i*TAU/12+seed*.37, wobble=.76+.24*Math.sin(i*3.1+seed), d=R*wobble;
+    flameTongue(ctx,x+Math.cos(a)*d*.66,y+Math.sin(a)*d*.48,a-.45,r*(.34+fade*.43)*wobble,r*(.18+fade*.2),T*15+i*2.7,fade*.92);
+  }
+  for(let i=0;i<5;i++){
+    const phase=seed+i*2.2+T*11, dx=(i-2)*r*.17;
+    flameTongue(ctx,x+dx,y+r*.09,-Math.PI/2+Math.sin(phase)*.33,r*(.7+fade*.52)*(1-Math.abs(i-2)*.12),r*.32,phase,fade*.86);
+  }
+  ctx.globalCompositeOperation='lighter';glow(ctx,x,y-R*.26,r*.62,'#ff9d32',fade*.35);
+  ctx.restore();
+}
+
 // ============================================================
 //  입자
 // ============================================================
@@ -105,7 +179,11 @@ export class Particles {
       const k = p.life / p.max;
       switch (p.kind) {
         case 'glow': glow(ctx, p.x, p.y, p.size * (0.6 + 0.4 * k) * 3, p.color, k); break;
-        case 'ember': glow(ctx, p.x, p.y, p.size * 2.2 * k + 1, p.color, Math.min(1, k * 1.6), 1); break;
+        case 'ember':
+          glow(ctx,p.x,p.y,p.size*2.1*k+1,p.color,Math.min(1,k*1.5),0);
+          ctx.globalAlpha=Math.min(1,k*1.7);ctx.strokeStyle=p.color;ctx.lineWidth=Math.max(.6,p.size*.63*k);ctx.lineCap='round';
+          ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.vx*.021,p.y-p.vy*.021);ctx.stroke();
+          break;
         case 'spark': case 'streak': {
           ctx.globalAlpha = Math.min(1, k * 1.5);
           ctx.strokeStyle = p.color; ctx.lineWidth = p.size * (p.kind === 'streak' ? 1 : 0.6) * (0.4 + 0.6 * k); ctx.lineCap = 'round';
@@ -153,24 +231,27 @@ export function drawShot(ctx, sh, now, P, dt) {
   ctx.save();
   switch (look) {
     case 'fireball': {
-      trail(1.4, { kind: 'ember', color: ['#ffab40', '#ff7043', '#ffd54f'][(Math.random() * 3) | 0], vx: -ca * 60 + rnd(-30, 30), vy: -sa * 60 + rnd(-30, 30) - 20, life: rnd(0.25, 0.5), size: rnd(2, 4) });
-      trail(0.4, { kind: 'smoke', color: '#3e2723', vx: rnd(-10, 10), vy: -20, life: 0.6, size: 5, grow: 10 });
-      ctx.globalCompositeOperation = 'lighter';
-      glow(ctx, x, yy, r * 4.2, '#ff5722', 0.5);
-      // 꼬리 불꽃
-      for (let i = 4; i >= 1; i--) glow(ctx, x - ca * i * r * 0.55, yy - sa * i * r * 0.55, r * (1.6 - i * 0.2), i % 2 ? '#ff7043' : '#ffab40', 0.7, 1);
-      glow(ctx, x, yy, r * 1.7, '#ffab40', 1, 1);
-      glow(ctx, x + ca * 2, yy + sa * 2, r * 1.0, '#fff3e0', 1, 1);
+      trail(2, { kind: 'ember', color: ['#ffb849', '#ff6326', '#ffe29a'][(Math.random()*3)|0], vx: -ca*95+rnd(-35,35), vy:-sa*95+rnd(-35,35)-26, life:rnd(.23,.53), size:rnd(1.2,3.3), grav:-35 });
+      trail(.55, {kind:'smoke',color:'#46332a',vx:-ca*32+rnd(-14,14),vy:-sa*32-30,life:.5,size:4,grow:13,alpha:.5});
+      ctx.globalCompositeOperation='lighter'; glow(ctx,x,yy,r*3.1,'#ff4c10',.58);
+      ctx.globalCompositeOperation='source-over';
+      const phase=t*19+id*1.7;
+      for(let i=0;i<7;i++){
+        const q=(i-3)/3, w=.6+.4*Math.sin(phase+i*2.4);
+        flameTongue(ctx,x-ca*r*.28-sa*q*r*.62,yy-sa*r*.28+ca*q*r*.62,a+Math.PI+q*.39,r*(2.9+1.85*w)*(1-.22*Math.abs(q)),r*(.7+.46*w),phase+i*2.45,.93);
+      }
+      const gr=ctx.createRadialGradient(x+ca*r*.22,yy+sa*r*.22,r*.12,x,yy,r*1.12);
+      gr.addColorStop(0,'#fffce6');gr.addColorStop(.42,'#ffe17d');gr.addColorStop(.76,'#ff8a28');gr.addColorStop(1,'rgba(220,53,12,.05)');
+      disc(ctx,x,yy,r*1.12,gr);
+      ctx.globalCompositeOperation='lighter';glow(ctx,x+ca*r*.2,yy+sa*r*.2,r*.85,'#ffe6ad',.72,1);
       break;
     }
     case 'flame': {
-      const age = (id * 7.31 + t * 9) % 1;
-      ctx.globalCompositeOperation = 'lighter';
-      const s = r * (1.1 + age * 0.9);
-      glow(ctx, x, yy, s * 2.4, '#ff5722', 0.35);
-      glow(ctx, x, yy, s * 1.3, id % 3 ? '#ff9800' : '#ffca28', 0.85, 1);
-      glow(ctx, x, yy, s * 0.6, '#fff8e1', 0.8, 1);
-      if (Math.random() < 0.15) P?.add({ kind: 'smoke', x, y: yy, vx: rnd(-20, 20), vy: -40, color: '#4e342e', life: 0.5, size: 4, grow: 14, alpha: 0.6 });
+      const phase=t*17+id*2.2;
+      ctx.globalCompositeOperation='lighter';glow(ctx,x,yy,r*2.5,'#ff4c15',.37);
+      for(let i=0;i<3;i++)flameTongue(ctx,x,yy,a+Math.PI+(i-1)*.45,r*(1.7+.65*Math.sin(phase+i*2.2)),r*(.7+.18*i),phase+i*2.4,.83);
+      trail(.7,{kind:'ember',color:'#ffad42',vx:-ca*50+rnd(-25,25),vy:-sa*50-35,life:.3,size:1.7,grav:-45});
+      trail(.18,{kind:'smoke',color:'#49352e',vx:-ca*30,vy:-sa*30-35,life:.45,size:3,grow:14,alpha:.5});
       break;
     }
     case 'snowball': {
@@ -577,7 +658,12 @@ export function spawnFx(f, P, ui) {
       P.burst(f.x2, f.y2, 10, { kind: 'glow', color: col, sp: [40, 160], life: [0.2, 0.4], size: [2, 4] });
       break;
     }
-    case 'dashstart': P.burst(f.x, f.y, 10, { kind: 'smoke', color: '#bcaaa4', a: f.a + Math.PI, spread: 0.8, sp: [60, 200], life: [0.3, 0.6], size: [4, 7], grow: 10 }); break;
+    case 'dashstart':
+      if(f.el==='fire'&&f.look==='flame'){
+        P.burst(f.x,f.y,21,{kind:'ember',color:['#ff6b2a','#ffc05d','#fff1ba'],a:f.a+Math.PI,spread:.55,sp:[90,340],life:[.25,.55],size:[1,3],grav:-75,drag:2});
+        P.burst(f.x,f.y,7,{kind:'smoke',color:'#514034',a:f.a+Math.PI,spread:.6,sp:[35,110],life:[.35,.7],size:[4,7],grow:12,alpha:.6});
+      }else P.burst(f.x, f.y, 10, { kind: 'smoke', color: '#bcaaa4', a: f.a + Math.PI, spread: 0.8, sp: [60, 200], life: [0.3, 0.6], size: [4, 7], grow: 10 });
+      break;
     case 'heal': P.burst(f.x, f.y, 2, { kind: 'glow', color: '#a7ffeb', sp: [10, 40], life: [0.4, 0.7], size: [2, 3], grav: -80 }); ui?.heal(f); break;
     case 'revive': P.burst(f.x, f.y, 30, { kind: 'glow', color: ['#fff59d', '#a7ffeb', '#ffffff'], sp: [40, 200], life: [0.5, 1], size: [2, 4], grav: -100 }); break;
     case 'down': P.burst(f.x, f.y, 16, { kind: 'smoke', color: '#90a4ae', sp: [30, 140], life: [0.5, 0.8], size: [4, 8], grow: 10 }); break;
@@ -642,6 +728,12 @@ export function drawFx(ctx, f, now) {
       const R = f.r * (f.big ? 1.08 : 1);
       const th = (f.big ? 22 : 14);
       const [lo, hi] = dir > 0 ? [tail, head] : [head, tail];
+      if (f.el === 'fire') {
+        fireArc(ctx,f.x,f.y,R,tail,head,th,T,fade,f.id);
+        ctx.globalCompositeOperation='lighter';
+        if(sweep<1)glow(ctx,f.x+Math.cos(head)*R,f.y+Math.sin(head)*R,f.big?23:14,'#ffb45a',fade*.6);
+        break;
+      }
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.45 * fade; crescent(ctx, f.x, f.y, R + 6, lo, hi, th * 1.6, col);
       ctx.globalAlpha = 0.9 * fade; crescent(ctx, f.x, f.y, R, lo, hi, th, glw);
@@ -670,7 +762,8 @@ export function drawFx(ctx, f, now) {
       const kk = easeOut3(e);
       ctx.globalCompositeOperation = 'lighter';
       const fire = !f.el || f.el === 'fire';
-      const c1 = fire ? '#ff5722' : elColor(f.el), c2 = fire ? '#ffab40' : elGlow(f.el);
+      if(fire){ fireBurst(ctx,f.x,f.y,R,e,k,T,f.id); break; }
+      const c1 = elColor(f.el), c2 = elGlow(f.el);
       if (e < 0.15) { glow(ctx, f.x, f.y, R * 1.8, '#ffffff', 1 - e / 0.15); }
       glow(ctx, f.x, f.y, R * (0.5 + kk * 0.9), c1, k * 0.9);
       glow(ctx, f.x, f.y, R * (0.3 + kk * 0.5), c2, k, 1);
@@ -683,7 +776,18 @@ export function drawFx(ctx, f, now) {
     case 'nova': {
       const R = f.r, kk = easeOut3(e);
       ctx.globalCompositeOperation = 'lighter';
-      if (f.look === 'frost') {
+      if (f.look === 'firesweep') {
+        const radius=R*(.45+.55*kk);
+        glow(ctx,f.x,f.y,R*1.12,'#ff4c15',k*.26);
+        for(let i=0;i<4;i++){
+          const a=T*8+i*TAU/4+f.id;
+          fireArc(ctx,f.x,f.y,radius,a,a+1.48,19*k+7,T,k*.98,f.id+i);
+        }
+        for(let i=0;i<10;i++){
+          const a=i*TAU/10+T*2.4;
+          flameTongue(ctx,f.x+Math.cos(a)*radius*.92,f.y+Math.sin(a)*radius*.92,a-1.0,26*k+10,13*k+3,T*16+i*2.6,k*.85);
+        }
+      } else if (f.look === 'frost') {
         glow(ctx, f.x, f.y, R * kk * 1.2, '#4fc3f7', k * 0.7);
         ctx.globalAlpha = k; ring(ctx, f.x, f.y, R * kk, 8 * k + 1, '#e1f5fe');
         ctx.globalCompositeOperation = 'source-over';
@@ -734,8 +838,11 @@ export function drawFx(ctx, f, now) {
         ctx.globalAlpha = 0.5 * k; ctx.fillStyle = '#1b0f0a'; ctx.beginPath(); ctx.ellipse(f.x, f.y + 2, f.r * 0.8, f.r * 0.35, 0, 0, TAU); ctx.fill();
         ctx.globalCompositeOperation = 'lighter';
         glow(ctx, f.x, f.y, f.r * 1.4, '#ff3d00', 0.6 * k);
-        for (let i = 0; i < 7; i++) { const kk = i / 6, yy = f.y - h * kk; glow(ctx, f.x + Math.sin(T * 30 + i) * 3, yy, w * (1.3 - kk * 0.6), i % 2 ? '#ff7043' : '#ffab40', up * 0.9, 1); }
-        glow(ctx, f.x, f.y - h * 0.3, w * 0.8, '#fff3e0', up, 1);
+        for(let i=0;i<7;i++){
+          const q=(i-3)/3,phase=T*19+i*2.3;
+          flameTongue(ctx,f.x+q*w*.72,f.y,-Math.PI/2+q*.34,h*(.65+.35*Math.sin(phase)*.5+.175),w*(.65+.19*Math.sin(phase)),phase,up*.95);
+        }
+        glow(ctx, f.x, f.y - h * .32, w * .84, '#ffb84e', up*.55, 1);
         break;
       }
       // 바닥에서 솟는 바위 가시
@@ -896,7 +1003,7 @@ export function drawFx(ctx, f, now) {
       break;
     }
     case 'dashstart': {
-      if (f.look === 'leap') break;
+      if (f.look === 'leap' || !Number.isFinite(f.len) || f.len <= 0) break;
       const ca = Math.cos(f.a), sa = Math.sin(f.a);
       const age = f.life - f.t;
       const head = f.len * clamp(age / (f.dur || 0.15), 0, 1);
@@ -905,6 +1012,19 @@ export function drawFx(ctx, f, now) {
       const col = elColor(f.el), glw = elGlow(f.el);
       const x1 = f.x + ca * tail, y1 = f.y - 8 + sa * tail, x2 = f.x + ca * head, y2 = f.y - 8 + sa * head;
       const nx = -sa, ny = ca, w = 16 * k + 4;
+      if(f.look==='flame' && f.el==='fire'){
+        const A=Math.min(1,k*2), length=head-tail;
+        ctx.globalCompositeOperation='lighter';
+        for(let i=0;i<5;i++)glow(ctx,x1+(x2-x1)*(i+.5)/5,y1+(y2-y1)*(i+.5)/5,17+11*k,'#ff4610',A*.25);
+        const count=Math.min(14,Math.max(2,Math.ceil(length/18)));
+        for(let i=0;i<count;i++){
+          const u=(i+.4)/count, q=Math.sin(i*2.3+T*18), off=q*w*.44;
+          const px=x1+(x2-x1)*u+nx*off, py=y1+(y2-y1)*u+ny*off;
+          flameTongue(ctx,px,py,f.a+Math.PI+q*.27,Math.min(length*u+6,25+36*k+q*7),w*(.44+.45*u),T*20+i*2.29,A*(.45+.55*u));
+          if(i%2===0)flameTongue(ctx,px,py,f.a+Math.PI-.45,18+25*k,w*.39,T*16+i*4,A*.65);
+        }
+        break;
+      }
       ctx.globalCompositeOperation = 'lighter';
       for (const [ww, c, al] of [[w * 1.8, col, 0.45], [w, glw, 0.85], [w * 0.35, '#ffffff', 1]]) {
         ctx.globalAlpha = al * Math.min(1, k * 2); ctx.fillStyle = c;
