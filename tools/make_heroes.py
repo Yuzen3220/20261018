@@ -321,11 +321,16 @@ def sprite_frames(key):
     A.update(S.get('ang', {}))
     push = S.get('push', {})  # 활 등: 무기를 돌리지 않고 앞뒤로만
 
-    def compose(bob=0, lean=0, la=0, lb=0, wa=0, hurt=False, wpush=0):
+    def compose(bob=0, lean=0, la=0, lb=0, wa=0, hurt=False, wpush=0, body_tilt=0):
         f = Image.new('RGBA', (CW, CW), (0, 0, 0, 0))
-        # 몸: 다리 줄 위만 흔들림
+        # 몸통과 망토는 어깨를 축으로 아주 작게 흔들어 원본 도트의 형태를 유지한다.
         top = body.crop((0, 0, w, leg_y))
-        f.alpha_composite(top, (ox + lean, oy + bob))
+        if body_tilt:
+            shoulder = (w // 2, min(leg_y - 1, max(0, int(leg_y * 0.68))))
+            swung, (cx, cy) = rotated(top, shoulder, body_tilt)
+            f.alpha_composite(swung, (ox + lean + shoulder[0] - cx, oy + bob + shoulder[1] - cy))
+        else:
+            f.alpha_composite(top, (ox + lean, oy + bob))
         for side, ph in ((0, lb), (1, la)):
             x0, x1 = (0, leg_split) if side == 0 else (leg_split, w)
             leg = body.crop((x0, leg_y, x1, h))
@@ -338,11 +343,15 @@ def sprite_frames(key):
     frames = []
     for i in range(16):
         if i < 4:
-            frames.append(compose(bob=[0, 0, 1, 1][i], wa=[0, 2, 3, 1][i]))
+            # 대기: 숨 쉬듯 상체와 망토가 한 픽셀보다 작은 각도로 천천히 흔들린다.
+            idle_tilt = [0, 1.2, 0, -1.2][i]
+            frames.append(compose(bob=[0, 0, 1, 0][i], wa=[0, 2, 3, 1][i], body_tilt=idle_tilt))
         elif i < 10:
+            # 이동: 기존 다리 교차와 검 흔들림에 상체의 반동을 더한다.
             k = (i - 4) / 6 * math.tau
             la = round(math.sin(k) * 1.6)
-            frames.append(compose(bob=1 if (i - 4) % 3 == 0 else 0, lean=0, la=la, lb=-la, wa=round(math.sin(k) * 5)))
+            tilt = math.sin(k) * 1.8
+            frames.append(compose(bob=1 if (i - 4) % 3 == 0 else 0, lean=0, la=la, lb=-la, wa=round(math.sin(k) * 5), body_tilt=tilt))
         elif i == 10:
             frames.append(compose(lean=-1, wa=A['windup'], wpush=push.get('windup', 0)))
         elif i == 11:
