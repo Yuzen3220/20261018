@@ -1911,6 +1911,7 @@ export function snapshot(s) {
       id: h.id, n: h.name, c: h.char, tm: h.team, col: h.color, x: r1(h.x), y: r1(h.y), a: r1(h.aim),
       p: Math.floor(h.pct), hp_: h.hitPop > 0 ? r1(h.hitPop) : 0, sk: h.stocks, al: h.alive ? 1 : 0, out: h.out ? 1 : 0,
       fa: r1(Math.max(0, h.fall)), iv: h.inv > 0 ? 1 : 0, mv: h.moving ? 1 : 0, sn: h.stun > 0 ? 1 : 0, fl: h.flash > 0 ? 1 : 0,
+      rd: h.moving && Math.abs(h.ivx) > 1 ? Math.sign(h.ivx) : 0, // 달리기 그림 방향 (조준 각도와 별개)
       ch: h.chan ? 1 : 0, ds: h.dash ? (h.dash.S.look || 1) : 0, ro: h.roll ? 1 : 0, sp: h.snipe ? 1 : 0, em: h.empower > 0 ? 1 : 0, st: stCode(h),
       cd: h.cds.map(r1), cm: [0, 1, 2, 3].map((i) => r1(cdOf(s, h, i))), dc: h.dashCh, dm: h.dashMax, cb: h.combo.n, mc: h.maxCombo, ko: h.kos, rs: r1(Math.max(0, h.respawn)), bot: h.bot ? 1 : 0,
       ln: Math.hypot(h.kvx, h.kvy) > 380 ? 1 : 0, ob: s.mode === 'story' ? h.b.orbs : 0, sz: r1(h.b.size || 0),

@@ -330,6 +330,8 @@ export const HERO_SHEETS = {
   // 선형 2D: 대기·걷기와 전투 전용 아틀라스를 따로 유지한다.
   knight: {
     file: 'hero_knight_smooth.webp', cell: 192, scale: 0.52, feet: 188, frames: 8, walkFrames: 4, walkMs: 110, smooth: true, bust: { x: 17, y: 39, size: 128 },
+    // 12개의 독립적인 달리기 자세 (착지·압축·통과·밀어내기·공중·발 뻗기 × 양쪽 다리).
+    run: { file: 'hero_knight_run.webp', cell: 192, cols: 6, frames: 12, scale: 0.52, feet: 188, ms: 45 },
     combat: {
       file: 'hero_knight_combat.webp', cell: 256, cols: 7, frames: 21, scale: 0.52, feet: 242,
       // 각 [프레임 번호, 유지 시간(ms)]. 3연참은 각각 독립된 준비·베기·회복 자세.

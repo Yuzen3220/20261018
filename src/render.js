@@ -10,10 +10,12 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const V = window.__ASSET_V || 1;
 const img = (src) => { const i = new Image(); i.src = `assets/${src}?v=${V}`; return i; };
 const SHEETS = { heroes: img('heroes.png'), enemies: img('enemies.png'), bosses: img('bosses.png'), busts: img('portraits.png') };
-const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, { ...v, img: img(v.file), combatImg: v.combat ? img(v.combat.file) : null }]));
+const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, { ...v, img: img(v.file), combatImg: v.combat ? img(v.combat.file) : null, runImg: v.run ? img(v.run.file) : null }]));
 const ready = (i) => i.complete && i.naturalWidth > 0;
 const FONT = '"Black Han Sans", "Noto Sans KR", sans-serif';
 const HS = HERO_SPRITE.size, HD = HERO_SPRITE.draw, PS = HERO_SPRITE.portrait;
+// 기존 0~15 및 전투 전용 프레임 16~36과 달리기 전용 아틀라스를 분리.
+const RUN_FRAME_BASE = 64;
 
 // 하얀 실루엣 (맞았을 때 번쩍)
 const whiteCache = new Map();
@@ -176,6 +178,7 @@ export function createRenderer(canvas) {
   const reacts = [];
   const flyers = [];
   const anim = new Map();
+  const runSince = new Map();
   const mapCache = new Map();
   let shakeMul = 0.35; // 설정: 0 끔 · 0.35 약하게(기본) · 0.7 보통
   let shake = 0, flash = 0, flashCol = '#fff', punch = 0, dpr = 1, slowmo = 0, quake = 0;
@@ -342,6 +345,12 @@ export function createRenderer(canvas) {
     return -1;
   }
   function heroFrame(h, now) {
+    const frame = heroMotionFrame(h, now);
+    // 공격·대기·피격 뒤 달리기를 재개하면 첫 착지 자세부터 시작한다.
+    if (frame < RUN_FRAME_BASE) runSince.delete(h.id);
+    return frame;
+  }
+  function heroMotionFrame(h, now) {
     if (!h.al) return 14;
     if (h.fl) return 13;
     const A = anim.get(h.id);
@@ -358,8 +367,11 @@ export function createRenderer(canvas) {
       if (dt < 0.14) return 11;
       if (dt < 0.24) return 12;
     }
+    if (h.mv && !h.ds && !h.ro && own?.run && ready(own.runImg)) {
+      if (!runSince.has(h.id)) runSince.set(h.id, now);
+      return RUN_FRAME_BASE + Math.floor((now - runSince.get(h.id)) / own.run.ms) % own.run.frames;
+    }
     if (h.mv || h.ds || h.ro) {
-      const own = OWN[h.c];
       const custom = own && ready(own.img) && own.walkFrames;
       return 4 + (Math.floor(now / (custom ? own.walkMs : 75)) % (custom || 6));
     }
@@ -376,7 +388,13 @@ export function createRenderer(canvas) {
     if (scale !== 1) ctx.scale(scale, scale);
     const own = OWN[h.c];
     const combatFrame = frame - HERO_SPRITE.frames;
-    if (own?.combat && combatFrame >= 0 && combatFrame < own.combat.frames && ready(own.combatImg)) {
+    const runFrame = frame - RUN_FRAME_BASE;
+    if (own?.run && runFrame >= 0 && runFrame < own.run.frames && ready(own.runImg)) {
+      const a = own.run, D = a.cell * a.scale;
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      const sx = (runFrame % a.cols) * a.cell, sy = Math.floor(runFrame / a.cols) * a.cell;
+      ctx.drawImage(white ? whiteOf(own.runImg) : own.runImg, sx, sy, a.cell, a.cell, -D / 2, -a.feet * a.scale + 12, D, D);
+    } else if (own?.combat && combatFrame >= 0 && combatFrame < own.combat.frames && ready(own.combatImg)) {
       const a = own.combat, D = a.cell * a.scale;
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
       const sx = (combatFrame % a.cols) * a.cell, sy = Math.floor(combatFrame / a.cols) * a.cell;
@@ -428,7 +446,7 @@ export function createRenderer(canvas) {
     if (pm) label(`☠${pm[1]}`, x + 20 * big, y - 30 * big, '#c5e1a5', 11, { font: 'sans-serif', stroke: 3 });
   }
   function drawHero(h, me, snap, now, dt) {
-    if (!h.al) return;
+    if (!h.al) { runSince.delete(h.id); return; }
     const C = CHARS[h.c];
     const fall = h.fa > 0 ? clamp(h.fa / 0.6, 0.05, 1) : 1;
     const x = h.x, y = h.y;
@@ -436,11 +454,13 @@ export function createRenderer(canvas) {
     let lift = 0;
     const A = anim.get(h.id);
     if ((h.ds === 'leap' || h.lp) && A) { const k = clamp((now - A.t) / 300, 0, 1); lift = Math.sin(k * Math.PI) * 60; }
-    if (h.wp > 0) { drawWarping(h, x, y, sc, now); return; }
+    if (h.wp > 0) { runSince.delete(h.id); drawWarping(h, x, y, sc, now); return; }
     const frame = heroFrame(h, now);
-    const isCombat = frame >= HERO_SPRITE.frames;
-    // 돌격·회피 및 검격 도중에는 사용 순간의 방향을 유지 (마우스가 움직여도 검격이 뒤집히지 않음).
-    const poseH = isCombat && A && Number.isFinite(A.a) && (!h.ds || A.i === 2) && (!h.ro || A.i === -1) ? { ...h, a: A.a } : h;
+    const isRun = frame >= RUN_FRAME_BASE;
+    const isCombat = frame >= HERO_SPRITE.frames && !isRun;
+    // 달리기만 이동 방향으로 반전하며, 기술은 시전 순간의 조준 방향을 유지한다.
+    const poseH = isRun && h.rd ? { ...h, a: h.rd < 0 ? Math.PI : 0 }
+      : isCombat && A && Number.isFinite(A.a) && (!h.ds || A.i === 2) && (!h.ro || A.i === -1) ? { ...h, a: A.a } : h;
     if ((h.ds || h.ro) && Math.random() < 0.7) ghosts.push({ h: { ...poseH }, frame, x, y, lift, life: 0.22, max: 0.22, sc, colored: isCombat });
     // 날아가는 중: 연기 꼬리
     if (h.ln && Math.random() < 0.9) { P.add({ kind: 'smoke', x: x + rnd(-4, 4), y: y - 10 + rnd(-4, 4), vx: rnd(-10, 10), vy: rnd(-10, 10), life: 0.6, size: 5, grow: 14, color: '#eceff1', alpha: 0.9 }); }
@@ -1226,6 +1246,6 @@ export function createRenderer(canvas) {
     if (!nebula) nebula = buildNebula();
     ctx.drawImage(nebula, x * TILE, y * TILE, TILE, TILE, x * TILE, y * TILE, TILE, TILE);
   }
-  function reset() { anim.clear(); flyers.length = 0; P.list.length = 0; fxList.length = 0; texts.length = 0; ghosts.length = 0; banners.length = 0; shake = 0; flash = 0; slowmo = 0; }
+  function reset() { anim.clear(); runSince.clear(); flyers.length = 0; P.list.length = 0; fxList.length = 0; texts.length = 0; ghosts.length = 0; banners.length = 0; shake = 0; flash = 0; slowmo = 0; }
   return { render, hooks, particles: P, resize, reset, toWorld, cam, setShake(m) { shakeMul = m; shake = 0; } };
 }
