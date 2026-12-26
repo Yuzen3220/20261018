@@ -327,8 +327,22 @@ export const HERO_SPRITE = { size: 48, draw: 72, frames: 16, portrait: 64 };
 // 기본 도트(heroes.png)를 쓰는 영웅의 화면 크기 배율 (일러스트 영웅들과 키를 맞춤)
 export const HERO_SIZE = { knight: 1.25, pirate: 1.2 };
 export const HERO_SHEETS = {
-  // 선형 2D: 0~3 대기, 4~7 걷기. 전투 전용 그림은 추후 추가.
-  knight: { file: 'hero_knight_smooth.webp', cell: 192, scale: 0.52, feet: 188, frames: 8, walkFrames: 4, walkMs: 110, smooth: true, bust: { x: 17, y: 39, size: 128 } },
+  // 선형 2D: 대기·걷기와 전투 전용 아틀라스를 따로 유지한다.
+  knight: {
+    file: 'hero_knight_smooth.webp', cell: 192, scale: 0.52, feet: 188, frames: 8, walkFrames: 4, walkMs: 110, smooth: true, bust: { x: 17, y: 39, size: 128 },
+    combat: {
+      file: 'hero_knight_combat.webp', cell: 256, cols: 7, frames: 21, scale: 0.52, feet: 242,
+      // 각 [프레임 번호, 유지 시간(ms)]. 3연참은 각각 독립된 준비·베기·회복 자세.
+      basic: [
+        [[0, 32], [1, 96], [2, 112]],
+        [[3, 32], [4, 96], [5, 112]],
+        [[6, 44], [7, 116], [8, 180]],
+      ],
+      fireball: [[9, 28], [10, 60], [11, 100], [12, 100]],
+      dash: { crouch: 13, lunge: 14, cut: 15, brake: 16, brakeMs: 140 },
+      parry: [[17, 35], [18, 85], [19, 120], [20, 210]],
+    },
+  },
   archer: { file: 'hero_archer.png', cell: 72, scale: 1.12 },
   mage: { file: 'hero_mage.png', cell: 104, scale: 0.78 },
   miko: { file: 'hero_miko.png', cell: 104, scale: 0.78 },

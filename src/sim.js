@@ -479,13 +479,14 @@ function useSkill(s, h, i) {
   h.atkT = 0.18;
   const ux = Math.cos(h.aim), uy = Math.sin(h.aim);
   const story = s.mode === 'story';
-  fxPush(s, { k: 'cast', x: h.x, y: h.y, who: h.id, char: h.char, i, a: h.aim, el: S.el || (S.zone && S.zone.el) || null, type: S.type, t: 0.3 });
+  const castFx = fxPush(s, { k: 'cast', x: h.x, y: h.y, who: h.id, char: h.char, i, a: h.aim, el: S.el || (S.zone && S.zone.el) || null, type: S.type, t: 0.3 });
   switch (S.type) {
     case 'slash': {
       let big = S.big;
       if (S.chain) {
         h.chainI = h.chainT > 0 ? (h.chainI + 1) % S.chain.length : 0;
         h.chainT = 0.7;
+        castFx.chain = h.chainI; // 실제 연계 타수: 온라인·스킬 미리보기에서도 동일한 공격 그림 선택
         const st = S.chain[h.chainI];
         S = { ...S, dmg: st.dmg, kb: st.kb || S.kb, arc: S.arc * (st.arcMul || 1), range: S.range * (st.rangeMul || 1) };
         big = st.big;

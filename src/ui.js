@@ -342,12 +342,14 @@ function skillDemo(char, i) {
   </div>`;
   $menu.appendChild(wrap);
   const canvas = wrap.querySelector('canvas');
+  canvas.dataset.char = char;
   const R = createRenderer(canvas);
   const state = SIM.createDemo(char);
   let idx = i, t = 0, last = performance.now(), acc = 0;
   const run = ++demoRun;
   const setSkill = (k) => {
     idx = k; t = 0;
+    R.reset();
     const S = C.skills[k];
     wrap.querySelector('.sdname').textContent = `${S.name}`;
     wrap.querySelector('.sdkey').textContent = `${SKILL_KEYS[k]} · ${TYPE_NAME[S.type] || ''}${S.el ? ' · ' + ELEMENTS[S.el].name : ''} · 재사용 ${S.cd}초`;

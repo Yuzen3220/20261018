@@ -10,7 +10,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const V = window.__ASSET_V || 1;
 const img = (src) => { const i = new Image(); i.src = `assets/${src}?v=${V}`; return i; };
 const SHEETS = { heroes: img('heroes.png'), enemies: img('enemies.png'), bosses: img('bosses.png'), busts: img('portraits.png') };
-const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, { ...v, img: img(v.file) }]));
+const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, { ...v, img: img(v.file), combatImg: v.combat ? img(v.combat.file) : null }]));
 const ready = (i) => i.complete && i.naturalWidth > 0;
 const FONT = '"Black Han Sans", "Noto Sans KR", sans-serif';
 const HS = HERO_SPRITE.size, HD = HERO_SPRITE.draw, PS = HERO_SPRITE.portrait;
@@ -229,7 +229,8 @@ export function createRenderer(canvas) {
         case 'hit': if (f.crit) { punch = Math.max(punch, 0.015 * shakeMul); shake = Math.max(shake, 12 * shakeMul); } break; // 치명타: 짧고 또렷한 흔들림
         case 'react': punch = Math.max(punch, 0.02 * shakeMul); break;
         case 'lethal': punch = Math.max(punch, f.hero ? 0.09 : 0.045); slowmo = f.hero ? 0.35 : 0.18; flash = f.hero ? 0.22 : 0.1; flashCol = f.hero ? '#e3f2fd' : '#ffffff'; break;
-        case 'cast': anim.set(f.who, { t: performance.now(), i: f.i, type: f.type }); break;
+        case 'cast': anim.set(f.who, { t: performance.now(), i: f.i, type: f.type, chain: f.chain ?? 0, a: f.a }); break;
+        case 'roll': if (OWN[f.char]?.combat) anim.set(f.who, { t: performance.now(), i: -1, type: 'roll', a: f.a }); break;
         case 'chapter': banners.push({ text: `${f.ch + 1}장`, sub: f.name, color: '#80d8ff', t: 2.4, max: 2.4 }); break;
         case 'levelup': banners.push({ text: `LEVEL ${f.lv}`, sub: '레벨 업! 증강을 고르세요', color: '#ffd54f', t: 1.8, max: 1.8 }); break;
         case 'pickup': ui.say(f.x, f.y - 20, f.name, f.color, 16); break;
@@ -311,13 +312,47 @@ export function createRenderer(canvas) {
   }
 
   // ---------- 영웅 ----------
+  // 전투 프레임은 기존 0~15와 겹치지 않도록 HERO_SPRITE.frames부터 번호를 부여.
+  function clipFrame(clip, age) {
+    for (const [frame, ms] of clip) {
+      if (age < ms) return frame;
+      age -= ms;
+    }
+    return -1;
+  }
+  function knightCombatFrame(h, now, A, art) {
+    const d = art.dash;
+    const age = A ? Math.max(0, now - A.t) : Infinity;
+    // 일반 회피는 검격 대신 낮춘 자세만 사용한다.
+    if (h.ro) return d.crouch;
+    // 돌격은 고정 타이머가 아니라 실제 돌격 상태에 맞춘다.
+    if (h.ds) {
+      if (A?.i !== 2) return d.cut;
+      return age < 28 ? d.crouch : age < 104 ? d.lunge : d.cut;
+    }
+    if (!A) return -1;
+    if (A.i === 2) {
+      if (age > 520) return -1;
+      A.dashEnd ??= now;
+      return now - A.dashEnd < d.brakeMs ? d.brake : -1;
+    }
+    if (A.i === 0) return clipFrame(art.basic[clamp(A.chain, 0, art.basic.length - 1)], age);
+    if (A.i === 1) return clipFrame(art.fireball, age);
+    if (A.i === 3) return clipFrame(art.parry, age);
+    return -1;
+  }
   function heroFrame(h, now) {
     if (!h.al) return 14;
     if (h.fl) return 13;
+    const A = anim.get(h.id);
+    const own = OWN[h.c];
+    if (own?.combat && ready(own.combatImg)) {
+      const pose = knightCombatFrame(h, now, A, own.combat);
+      if (pose >= 0) return HERO_SPRITE.frames + pose;
+    }
     if (h.sp) return 10;
     if (h.ch) return 11;
-    const A = anim.get(h.id);
-    if (A) {
+    if (A && !(own?.combat && ready(own.combatImg))) {
       const dt = (now - A.t) / 1000;
       if (dt < 0.06) return 10;
       if (dt < 0.14) return 11;
@@ -340,11 +375,17 @@ export function createRenderer(canvas) {
     if (flip) ctx.scale(-1, 1);
     if (scale !== 1) ctx.scale(scale, scale);
     const own = OWN[h.c];
-    if (own && ready(own.img)) {
+    const combatFrame = frame - HERO_SPRITE.frames;
+    if (own?.combat && combatFrame >= 0 && combatFrame < own.combat.frames && ready(own.combatImg)) {
+      const a = own.combat, D = a.cell * a.scale;
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      const sx = (combatFrame % a.cols) * a.cell, sy = Math.floor(combatFrame / a.cols) * a.cell;
+      ctx.drawImage(white ? whiteOf(own.combatImg) : own.combatImg, sx, sy, a.cell, a.cell, -D / 2, -a.feet * a.scale + 12, D, D);
+    } else if (own && ready(own.img)) {
       const D = own.cell * own.scale;
       const feet = own.feet ?? own.cell - 2;
       const provisional = frame >= (own.frames ?? HERO_SPRITE.frames);
-      // 전투 전용 선형 2D 프레임이 완성되기 전에는 대기 자세와 기존 스킬 이펙트를 유지.
+      // 전투 아틀라스가 로드되지 않았거나 아직 전용 피격/사망 그림이 없을 때의 대체 자세.
       if (provisional) {
         const tilt = { 10: -0.12, 11: 0.18, 12: 0.06, 13: -0.15, 14: -0.3, 15: 0 }[frame] || 0;
         ctx.translate(0, 12); ctx.rotate(tilt); ctx.translate(0, -12);
@@ -396,7 +437,11 @@ export function createRenderer(canvas) {
     const A = anim.get(h.id);
     if ((h.ds === 'leap' || h.lp) && A) { const k = clamp((now - A.t) / 300, 0, 1); lift = Math.sin(k * Math.PI) * 60; }
     if (h.wp > 0) { drawWarping(h, x, y, sc, now); return; }
-    if ((h.ds || h.ro) && Math.random() < 0.7) ghosts.push({ h: { ...h }, frame: heroFrame(h, now), x, y, lift, life: 0.22, max: 0.22, sc });
+    const frame = heroFrame(h, now);
+    const isCombat = frame >= HERO_SPRITE.frames;
+    // 돌격·회피 및 검격 도중에는 사용 순간의 방향을 유지 (마우스가 움직여도 검격이 뒤집히지 않음).
+    const poseH = isCombat && A && Number.isFinite(A.a) && (!h.ds || A.i === 2) && (!h.ro || A.i === -1) ? { ...h, a: A.a } : h;
+    if ((h.ds || h.ro) && Math.random() < 0.7) ghosts.push({ h: { ...poseH }, frame, x, y, lift, life: 0.22, max: 0.22, sc, colored: isCombat });
     // 날아가는 중: 연기 꼬리
     if (h.ln && Math.random() < 0.9) { P.add({ kind: 'smoke', x: x + rnd(-4, 4), y: y - 10 + rnd(-4, 4), vx: rnd(-10, 10), vy: rnd(-10, 10), life: 0.6, size: 5, grow: 14, color: '#eceff1', alpha: 0.9 }); }
     ctx.save();
@@ -430,9 +475,9 @@ export function createRenderer(canvas) {
     if (bf.includes('power') && Math.random() < dt * 14) P.add({ kind: 'ember', x: x + rnd(-14, 14), y: y + rnd(-30, 6), vx: 0, vy: -60, life: 0.5, size: 2.5, color: '#ffd740', drag: 0 });
     if (bf.includes('swift') && (h.mv || h.ro) && Math.random() < dt * 20) P.add({ kind: 'streak', x: x + rnd(-8, 8), y: y + rnd(-24, 8), vx: -Math.cos(h.a) * 140, vy: -Math.sin(h.a) * 40, life: 0.25, size: 2, color: '#69f0ae', drag: 2 });
     if (h.em) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.4 + 0.2 * Math.sin(now / 80); ctx.fillStyle = '#9c64ff'; ctx.beginPath(); ctx.ellipse(x, y - 12, 20, 26, 0, 0, TAU); ctx.fill(); ctx.restore(); }
-    const blink = h.iv && Math.floor(now / 70) % 2;
-    drawHeroSprite(h, heroFrame(h, now), x, y, blink ? 0.45 : 1, false, lift, sc);
-    if (h.fl) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; drawHeroSprite(h, heroFrame(h, now), x, y, 0.85, true, lift, sc); ctx.restore(); }
+    const blink = h.iv && Math.floor(now / 70) % 2 && !(h.ds && isCombat);
+    drawHeroSprite(poseH, frame, x, y, blink ? 0.45 : 1, false, lift, sc);
+    if (h.fl) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; drawHeroSprite(poseH, frame, x, y, 0.85, true, lift, sc); ctx.restore(); }
     if (bf.includes('aegis')) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.35 + 0.1 * Math.sin(now / 120); ctx.strokeStyle = '#40c4ff'; ctx.lineWidth = 3;
@@ -1051,7 +1096,7 @@ export function createRenderer(canvas) {
     bodies.sort((a, b) => a.y - b.y);
     for (const g of ghosts) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
-      drawHeroSprite(g.h, g.frame, g.x, g.y, (g.life / g.max) * 0.5, true, g.lift, g.sc);
+      drawHeroSprite(g.h, g.frame, g.x, g.y, (g.life / g.max) * (g.colored ? 0.32 : 0.5), !g.colored, g.lift, g.sc);
       ctx.restore();
     }
     for (const b of bodies) b.d();
@@ -1181,6 +1226,6 @@ export function createRenderer(canvas) {
     if (!nebula) nebula = buildNebula();
     ctx.drawImage(nebula, x * TILE, y * TILE, TILE, TILE, x * TILE, y * TILE, TILE, TILE);
   }
-  function reset() { flyers.length = 0; P.list.length = 0; fxList.length = 0; texts.length = 0; ghosts.length = 0; banners.length = 0; shake = 0; flash = 0; slowmo = 0; }
+  function reset() { anim.clear(); flyers.length = 0; P.list.length = 0; fxList.length = 0; texts.length = 0; ghosts.length = 0; banners.length = 0; shake = 0; flash = 0; slowmo = 0; }
   return { render, hooks, particles: P, resize, reset, toWorld, cam, setShake(m) { shakeMul = m; shake = 0; } };
 }

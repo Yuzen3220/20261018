@@ -478,3 +478,5 @@ button.shopbtn:hover { filter: brightness(1.15); }
 
 /* 선형 2D 초상은 CSS 확대 시에도 부드럽게 표시한다. */
 canvas.portrait[data-char="knight"] { image-rendering: auto; }
+
+.sdview canvas[data-char="knight"] { image-rendering: auto; }
