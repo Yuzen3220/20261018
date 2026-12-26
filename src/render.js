@@ -323,7 +323,11 @@ export function createRenderer(canvas) {
       if (dt < 0.14) return 11;
       if (dt < 0.24) return 12;
     }
-    if (h.mv || h.ds || h.ro) return 4 + (Math.floor(now / 75) % 6);
+    if (h.mv || h.ds || h.ro) {
+      const own = OWN[h.c];
+      const custom = own && ready(own.img) && own.walkFrames;
+      return 4 + (Math.floor(now / (custom ? own.walkMs : 75)) % (custom || 6));
+    }
     return Math.floor(now / 230) % 4;
   }
   function drawHeroSprite(h, frame, x, y, alpha = 1, white = false, lift = 0, scale = 1) {
@@ -338,7 +342,19 @@ export function createRenderer(canvas) {
     const own = OWN[h.c];
     if (own && ready(own.img)) {
       const D = own.cell * own.scale;
-      ctx.drawImage(white ? whiteOf(own.img) : own.img, frame * own.cell, 0, own.cell, own.cell, -D / 2, -(own.cell - 2) * own.scale + 12, D, D);
+      const feet = own.feet ?? own.cell - 2;
+      const provisional = frame >= (own.frames ?? HERO_SPRITE.frames);
+      // 전투 전용 선형 2D 프레임이 완성되기 전에는 대기 자세와 기존 스킬 이펙트를 유지.
+      if (provisional) {
+        const tilt = { 10: -0.12, 11: 0.18, 12: 0.06, 13: -0.15, 14: -0.3, 15: 0 }[frame] || 0;
+        ctx.translate(0, 12); ctx.rotate(tilt); ctx.translate(0, -12);
+      }
+      if (own.smooth) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+      }
+      const f = provisional ? 0 : frame;
+      ctx.drawImage(white ? whiteOf(own.img) : own.img, f * own.cell, 0, own.cell, own.cell, -D / 2, -feet * own.scale + 12, D, D);
     } else if (ready(sheet)) {
       if (HERO_SIZE[h.c]) { ctx.translate(0, 12); ctx.scale(HERO_SIZE[h.c], HERO_SIZE[h.c]); ctx.translate(0, -12); } // 발끝(+12) 기준으로 키움
       ctx.drawImage(white ? whiteOf(sheet) : sheet, frame * HS, C.row * HS, HS, HS, -HD / 2, -HD * 0.792, HD, HD);
@@ -772,7 +788,15 @@ export function createRenderer(canvas) {
   // ---------- HUD ----------
   function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
   function bust(char, x, y, size, gray = false) {
-    if (ready(SHEETS.busts)) {
+    const own = OWN[char];
+    if (own?.bust && ready(own.img)) {
+      ctx.save(); if (gray) ctx.filter = 'grayscale(1) brightness(.6)';
+      ctx.imageSmoothingEnabled = !!own.smooth;
+      ctx.imageSmoothingQuality = 'high';
+      const b = own.bust;
+      ctx.drawImage(own.img, b.x, b.y, b.size, b.size, x, y, size, size);
+      ctx.restore();
+    } else if (ready(SHEETS.busts)) {
       ctx.save(); if (gray) ctx.filter = 'grayscale(1) brightness(.6)';
       ctx.drawImage(SHEETS.busts, CHAR_KEYS.indexOf(char) * PS, 0, PS, PS, x, y, size, size);
       ctx.restore();

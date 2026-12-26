@@ -34,7 +34,10 @@ function animPortraits(t) {
   for (const c of portraits) {
     if (!c.isConnected) { portraits.delete(c); continue; }
     const g = c.getContext('2d');
-    g.imageSmoothingEnabled = false;
+    const own = OWN[c.dataset.char];
+    const ownReady = own && own.img.complete && own.img.naturalWidth;
+    g.imageSmoothingEnabled = !!(ownReady && own.smooth);
+    if (g.imageSmoothingEnabled) g.imageSmoothingQuality = 'high';
     g.clearRect(0, 0, c.width, c.height);
     const C = CHARS[c.dataset.char];
     const el = ELEMENTS[C.el];
@@ -44,17 +47,20 @@ function animPortraits(t) {
     g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
     if (c.dataset.bust) {
       const P = HERO_SPRITE.portrait;
-      if (busts.complete && busts.naturalWidth) g.drawImage(busts, CHAR_KEYS.indexOf(c.dataset.char) * P, 0, P, P, 0, 0, c.width, c.height);
+      if (ownReady && own.bust) {
+        const b = own.bust;
+        g.drawImage(own.img, b.x, b.y, b.size, b.size, 0, 0, c.width, c.height);
+      } else if (busts.complete && busts.naturalWidth) g.drawImage(busts, CHAR_KEYS.indexOf(c.dataset.char) * P, 0, P, P, 0, 0, c.width, c.height);
     } else {
       const on = c.closest('.on');
       const cyc = Math.floor(t / 140) % 14;
-      const f = on && cyc >= 10 ? 10 + Math.min(2, cyc - 10) : Math.floor(t / 230) % 4;
-      const own = OWN[c.dataset.char];
+      const hasAttack = !ownReady || (own.frames ?? HERO_SPRITE.frames) >= 13;
+      const f = hasAttack && on && cyc >= 10 ? 10 + Math.min(2, cyc - 10) : Math.floor(t / 230) % 4;
       // 인게임과 같은 비율로, 발끝을 맞춰 그림 (모든 영웅 키가 같아 보이게 · 칸 안에 들어오게 살짝 줄임)
       const gp = (c.width / HERO_SPRITE.draw) * 0.86, feet = c.height * 0.95;
-      if (own && own.img.complete && own.img.naturalWidth) {
+      if (ownReady) {
         const k = own.scale * gp, D = own.cell * k;
-        g.drawImage(own.img, f * own.cell, 0, own.cell, own.cell, (c.width - D) / 2, feet - (own.cell - 2) * k, D, D);
+        g.drawImage(own.img, f * own.cell, 0, own.cell, own.cell, (c.width - D) / 2, feet - (own.feet ?? own.cell - 2) * k, D, D);
       } else if (heroes.complete) {
         const D = HERO_SPRITE.draw * gp * (HERO_SIZE[c.dataset.char] || 1);
         g.drawImage(heroes, f * HS, C.row * HS, HS, HS, (c.width - D) / 2, feet - D * (46 / 48), D, D);

@@ -327,6 +327,8 @@ export const HERO_SPRITE = { size: 48, draw: 72, frames: 16, portrait: 64 };
 // 기본 도트(heroes.png)를 쓰는 영웅의 화면 크기 배율 (일러스트 영웅들과 키를 맞춤)
 export const HERO_SIZE = { knight: 1.25, pirate: 1.2 };
 export const HERO_SHEETS = {
+  // 선형 2D: 0~3 대기, 4~7 걷기. 전투 전용 그림은 추후 추가.
+  knight: { file: 'hero_knight_smooth.webp', cell: 192, scale: 0.52, feet: 188, frames: 8, walkFrames: 4, walkMs: 110, smooth: true, bust: { x: 17, y: 39, size: 128 } },
   archer: { file: 'hero_archer.png', cell: 72, scale: 1.12 },
   mage: { file: 'hero_mage.png', cell: 104, scale: 0.78 },
   miko: { file: 'hero_miko.png', cell: 104, scale: 0.78 },
