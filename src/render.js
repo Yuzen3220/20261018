@@ -323,6 +323,10 @@ export function createRenderer(canvas) {
       if (dt < 0.14) return 11;
       if (dt < 0.24) return 12;
     }
+    // 카이엔 포함 영웅 이동 모션: 걷기(기본) · 달리기(빠른 보폭) · 대시(짧고 빠른 보폭)
+    // 대시는 기존 잔상/속도 효과와 함께 동작하고, 방향 전환 시에도 시트 좌우 반전이 유지됩니다.
+    if (h.ds) return 4 + (Math.floor(now / 42) % 6);
+    if (h.run) return 4 + (Math.floor(now / 58) % 6);
     if (h.mv || h.ds || h.ro) return 4 + (Math.floor(now / 75) % 6);
     return Math.floor(now / 230) % 4;
   }
