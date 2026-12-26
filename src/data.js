@@ -332,6 +332,12 @@ export const HERO_SHEETS = {
     file: 'hero_knight_smooth.webp', cell: 192, scale: 0.52, feet: 188, frames: 8, walkFrames: 4, walkMs: 110, smooth: true, bust: { x: 17, y: 39, size: 128 },
     // 12개의 독립적인 달리기 자세 (착지·압축·통과·밀어내기·공중·발 뻗기 × 양쪽 다리).
     run: { file: 'hero_knight_run.webp', cell: 192, cols: 6, frames: 12, scale: 0.52, feet: 188, ms: 45 },
+    // 허리 높이의 낮은 자세: 공격 돌진은 검을 앞으로, 일반 회피는 검을 뒤로 접는다.
+    lowDash: {
+      file: 'hero_knight_lowdash.webp', cell: 288, cols: 4, frames: 8, scale: 0.52, feet: 274,
+      attack: { crouch: 0, lunge: 1, cut: 2, brake: 3, brakeMs: 140 },
+      roll: { crouch: 4, glide: 5, tuck: 6, brake: 7, brakeMs: 80 },
+    },
     combat: {
       file: 'hero_knight_combat.webp', cell: 256, cols: 7, frames: 21, scale: 0.52, feet: 242,
       // 각 [프레임 번호, 유지 시간(ms)]. 3연참은 각각 독립된 준비·베기·회복 자세.
