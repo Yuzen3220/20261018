@@ -14,7 +14,7 @@ const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, {
 const ready = (i) => i.complete && i.naturalWidth > 0;
 const FONT = '"Black Han Sans", "Noto Sans KR", sans-serif';
 const HS = HERO_SPRITE.size, HD = HERO_SPRITE.draw, PS = HERO_SPRITE.portrait;
-// 기존 0~15, 전투 16~36, 낮은 대시 48~55, 달리기 64~75를 분리한다.
+// 기존 0~15, 전투 16~36, 대시/구르기 48~59, 달리기 64~75를 분리한다.
 const LOW_DASH_FRAME_BASE = 48;
 const RUN_FRAME_BASE = 64;
 
@@ -326,16 +326,20 @@ export function createRenderer(canvas) {
   }
   function lowDashFrame(h, now, A, art) {
     const age = A ? Math.max(0, now - A.t) : Infinity;
-    // 실제 이동 상태가 우선: 짧은 대시가 벽 등으로 일찍 끝나도 제동 자세로 전환.
+    // 실제 이동 상태가 우선: 구르기는 한 바퀴만, 불새 돌격은 달리기 보폭을 이어간다.
     if (h.ro) {
       const r = art.roll;
-      if (A?.i !== -1) return r.glide;
-      return age < 24 ? r.crouch : age < 96 ? r.glide : r.tuck;
+      if (A?.i !== -1) return r.active[2][0]; // 구르기 이벤트가 아직 도착하지 않은 관전/네트워크 상태
+      const pose = clipFrame(r.active, age);
+      return pose >= 0 ? pose : r.active[r.active.length - 1][0];
     }
     if (h.ds) {
-      const d = art.attack;
-      if (A?.i !== 2) return d.cut;
-      return age < 24 ? d.crouch : age < 104 ? d.lunge : d.cut;
+      const d = art.attack, loop = d.active.slice(1);
+      const total = d.active.reduce((n, p) => n + p[1], 0);
+      const cycle = loop.reduce((n, p) => n + p[1], 0);
+      // 슬로모션 등으로 이동 상태가 길어져도 엎드린 채 미끄러지지 않게 질주 자세를 반복.
+      if (A?.i !== 2) return clipFrame(loop, now % cycle);
+      return age < total ? clipFrame(d.active, age) : clipFrame(loop, (age - total) % cycle);
     }
     if (A?.i === 2 && age <= 520) {
       A.dashEnd ??= now;
@@ -379,17 +383,19 @@ export function createRenderer(canvas) {
     if (h.fl) return 13;
     const A = anim.get(h.id);
     const own = OWN[h.c];
-    if (own?.lowDash && ready(own.lowDashImg)) {
+    const dashReady = own?.lowDash && ready(own.lowDashImg);
+    if (dashReady) {
       const pose = lowDashFrame(h, now, A, own.lowDash);
       if (pose >= 0) return LOW_DASH_FRAME_BASE + pose;
     }
-    if (own?.combat && ready(own.combatImg)) {
+    // 새 대시 시트의 회복이 끝났다면 이전 전투 시트의 대시 자세가 다시 재생되지 않게 한다.
+    if (own?.combat && ready(own.combatImg) && !(dashReady && (A?.i === 2 || A?.i === -1 || h.ds || h.ro))) {
       const pose = knightCombatFrame(h, now, A, own.combat);
       if (pose >= 0) return HERO_SPRITE.frames + pose;
     }
     if (h.sp) return 10;
     if (h.ch) return 11;
-    if (A && !(own?.combat && ready(own.combatImg))) {
+    if (A && !(own?.combat && ready(own.combatImg)) && !(dashReady && (A.i === 2 || A.i === -1))) {
       const dt = (now - A.t) / 1000;
       if (dt < 0.06) return 10;
       if (dt < 0.14) return 11;
@@ -1140,7 +1146,9 @@ export function createRenderer(canvas) {
       ctx.restore();
     }
     const groundFx = new Set(['warn', 'warnline', 'spawnwarn', 'markcone', 'slam', 'detocast', 'aimline']);
-    for (const f of fxList) if (groundFx.has(f.k)) drawFx(ctx, f, now);
+    // 불새 돌격의 불꽃 궤적을 몸 뒤에 배치해 낮은 질주의 보폭이 가려지지 않도록 한다.
+    const behindBodyFx = (f) => groundFx.has(f.k) || (f.k === 'dashstart' && f.look === 'flame');
+    for (const f of fxList) if (behindBodyFx(f)) drawFx(ctx, f, now);
     const bodies = [];
     for (const e of snap.e) bodies.push({ y: e[3], d: () => drawEnemy(e, now, dt) });
     for (const h of snap.h) bodies.push({ y: h.wp > 0 ? 1e6 : h.y, d: () => drawHero(h, me, snap, now, dt) }); // 빨려 들어가는 영웅은 문 앞에 그림
@@ -1177,7 +1185,7 @@ export function createRenderer(canvas) {
       L.g.fillStyle = foe ? 'rgba(255,40,40,.72)' : 'rgba(40,140,255,.72)'; L.g.fillRect(0, 0, L.c.width, L.c.height);
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(L.c, 0, 0); ctx.restore();
     }
-    for (const f of fxList) if (!groundFx.has(f.k) && f.k !== 'pillar') drawFx(ctx, f, now);
+    for (const f of fxList) if (!behindBodyFx(f) && f.k !== 'pillar') drawFx(ctx, f, now);
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; P.draw(ctx, 'add'); ctx.restore();
     for (const t of texts) {
       const k = t.life / t.max;
