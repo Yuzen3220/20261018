@@ -12,11 +12,15 @@ const img = (src) => { const i = new Image(); i.src = `assets/${src}?v=${V}`; re
 const SHEETS = { heroes: img('heroes.png'), enemies: img('enemies.png'), bosses: img('bosses.png'), busts: img('portraits.png') };
 const TERRAIN = img('arena_terrain.webp');
 const terrainPatterns = new Map();
-const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, { ...v, img: img(v.file), combatImg: v.combat ? img(v.combat.file) : null, runImg: v.run ? img(v.run.file) : null, lowDashImg: v.lowDash ? img(v.lowDash.file) : null }]));
+const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, { ...v, img: img(v.file),
+  sprintImg: v.sprint && img(v.sprint.file), trailImg: v.sprint && img(v.sprint.trail),
+  jumpImg: v.jump && img(v.jump.file), combatImg: v.combat ? img(v.combat.file) : null, runImg: v.run ? img(v.run.file) : null, lowDashImg: v.lowDash ? img(v.lowDash.file) : null }]));
 const ready = (i) => i.complete && i.naturalWidth > 0;
 const FONT = '"Black Han Sans", "Noto Sans KR", sans-serif';
 const HS = HERO_SPRITE.size, HD = HERO_SPRITE.draw, PS = HERO_SPRITE.portrait;
 // 기존 0~15, 전투 16~36, 대시/구르기 48~59, 달리기 64~75를 분리한다.
+// 세라의 도약과 대시는 다른 영웅의 전투/구르기와 같은 번호 구간을 사용한다.
+const JUMP_FRAME_BASE = HERO_SPRITE.frames;
 const LOW_DASH_FRAME_BASE = 48;
 const RUN_FRAME_BASE = 64;
 
@@ -279,7 +283,7 @@ export function createRenderer(canvas) {
         case 'react': punch = Math.max(punch, 0.02 * shakeMul); break;
         case 'lethal': punch = Math.max(punch, f.hero ? 0.09 : 0.045); slowmo = f.hero ? 0.35 : 0.18; flash = f.hero ? 0.22 : 0.1; flashCol = f.hero ? '#e3f2fd' : '#ffffff'; break;
         case 'cast': anim.set(f.who, { t: performance.now(), i: f.i, type: f.type, chain: f.chain ?? 0, a: f.a }); break;
-        case 'roll': if (OWN[f.char]?.combat) anim.set(f.who, { t: performance.now(), i: -1, type: 'roll', a: f.a }); break;
+        case 'roll': if (OWN[f.char]?.combat || OWN[f.char]?.sprint) anim.set(f.who, { t: performance.now(), i: -1, type: 'roll', a: f.a }); break;
         case 'chapter': banners.push({ text: `${f.ch + 1}장`, sub: f.name, color: '#80d8ff', t: 2.4, max: 2.4 }); break;
         case 'levelup': banners.push({ text: `LEVEL ${f.lv}`, sub: '레벨 업! 증강을 고르세요', color: '#ffd54f', t: 1.8, max: 1.8 }); break;
         case 'pickup': ui.say(f.x, f.y - 20, f.name, f.color, 16); break;
@@ -428,6 +432,13 @@ export function createRenderer(canvas) {
     if (h.fl) return 13;
     const A = anim.get(h.id);
     const own = OWN[h.c];
+    if (h.ro && own?.sprint && ready(own.sprintImg)) {
+      const age = A?.i === -1 ? now - A.t : now % own.sprint.ms;
+      return LOW_DASH_FRAME_BASE + clamp(Math.floor(age * own.sprint.frames / own.sprint.ms), 0, own.sprint.frames - 1);
+    }
+    if (own?.jump && A?.type === 'blink' && ready(own.jumpImg) && now - A.t < own.jump.ms) {
+      return JUMP_FRAME_BASE + Math.floor(Math.max(0, now - A.t) * own.jump.frames / own.jump.ms);
+    }
     const dashReady = own?.lowDash && ready(own.lowDashImg);
     if (dashReady) {
       const pose = lowDashFrame(h, now, A, own.lowDash);
@@ -440,7 +451,7 @@ export function createRenderer(canvas) {
     }
     if (h.sp) return 10;
     if (h.ch) return 11;
-    if (A && !(own?.combat && ready(own.combatImg)) && !(dashReady && (A.i === 2 || A.i === -1))) {
+    if (A && !(own?.sprint && A.i === -1) && !(own?.combat && ready(own.combatImg)) && !(dashReady && (A.i === 2 || A.i === -1))) {
       const dt = (now - A.t) / 1000;
       if (dt < 0.06) return 10;
       if (dt < 0.14) return 11;
@@ -454,6 +465,8 @@ export function createRenderer(canvas) {
       const custom = own && ready(own.img) && own.walkFrames;
       return 4 + (Math.floor(now / (custom ? own.walkMs : 75)) % (custom || 6));
     }
+    // 음수 인덱스로 다중 행 대기 시트를 기존 공격·피격 번호와 구분한다.
+    if (own?.idle && ready(own.img)) return -1 - Math.floor(now / own.idle.ms) % own.idle.frames;
     return Math.floor(now / 230) % 4;
   }
   function drawHeroSprite(h, frame, x, y, alpha = 1, white = false, lift = 0, scale = 1) {
@@ -469,7 +482,23 @@ export function createRenderer(canvas) {
     const combatFrame = frame - HERO_SPRITE.frames;
     const lowFrame = frame - LOW_DASH_FRAME_BASE;
     const runFrame = frame - RUN_FRAME_BASE;
-    if (own?.run && runFrame >= 0 && runFrame < own.run.frames && ready(own.runImg)) {
+    const sprint = own?.sprint && lowFrame >= 0 && lowFrame < own.sprint.frames && ready(own.sprintImg);
+    const jump = own?.jump && combatFrame >= 0 && combatFrame < own.jump.frames && ready(own.jumpImg);
+    if (sprint || jump) {
+      const clip = sprint ? own.sprint : own.jump;
+      const i = sprint ? lowFrame : combatFrame;
+      const atlas = sprint ? own.sprintImg : own.jumpImg;
+      const col = i % clip.cols, row = Math.floor(i / clip.cols);
+      const w = clip.width ?? clip.cell, hgt = clip.cell;
+      const dw = w * own.scale, dh = hgt * own.scale, top = 12 - own.feet * own.scale;
+      if (sprint && !white && alpha === 1 && ready(own.trailImg)) {
+        const { trailWidth: tw, trailHeight: th } = clip;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(own.trailImg, col * tw, row * th, tw, th, -dw / 2, top, dw, dh);
+      }
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(white ? whiteOf(atlas) : atlas, col * w, row * hgt, w, hgt, -dw / 2, top, dw, dh);
+    } else if (own?.run && runFrame >= 0 && runFrame < own.run.frames && ready(own.runImg)) {
       const a = own.run, D = a.cell * a.scale;
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
       const sx = (runFrame % a.cols) * a.cell, sy = Math.floor(runFrame / a.cols) * a.cell;
@@ -487,7 +516,7 @@ export function createRenderer(canvas) {
     } else if (own && ready(own.img)) {
       const D = own.cell * own.scale;
       const feet = own.feet ?? own.cell - 2;
-      const provisional = frame >= (own.frames ?? HERO_SPRITE.frames);
+      const provisional = own.idle ? frame >= 0 : frame >= (own.frames ?? HERO_SPRITE.frames);
       // 전투 아틀라스가 로드되지 않았거나 아직 전용 피격/사망 그림이 없을 때의 대체 자세.
       if (provisional) {
         const tilt = { 10: -0.12, 11: 0.18, 12: 0.06, 13: -0.15, 14: -0.3, 15: 0 }[frame] || 0;
@@ -497,8 +526,9 @@ export function createRenderer(canvas) {
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
       }
-      const f = provisional ? 0 : frame;
-      ctx.drawImage(white ? whiteOf(own.img) : own.img, f * own.cell, 0, own.cell, own.cell, -D / 2, -feet * own.scale + 12, D, D);
+      const f = provisional ? 0 : own.idle ? -frame - 1 : frame;
+      const cols = own.idle?.cols ?? HERO_SPRITE.frames;
+      ctx.drawImage(white ? whiteOf(own.img) : own.img, (f % cols) * own.cell, Math.floor(f / cols) * own.cell, own.cell, own.cell, -D / 2, -feet * own.scale + 12, D, D);
     } else if (ready(sheet)) {
       if (HERO_SIZE[h.c]) { ctx.translate(0, 12); ctx.scale(HERO_SIZE[h.c], HERO_SIZE[h.c]); ctx.translate(0, -12); } // 발끝(+12) 기준으로 키움
       ctx.drawImage(white ? whiteOf(sheet) : sheet, frame * HS, C.row * HS, HS, HS, -HD / 2, -HD * 0.792, HD, HD);
@@ -541,6 +571,10 @@ export function createRenderer(canvas) {
     if ((h.ds === 'leap' || h.lp) && A) { const k = clamp((now - A.t) / 300, 0, 1); lift = Math.sin(k * Math.PI) * 60; }
     if (h.wp > 0) { runSince.delete(h.id); drawWarping(h, x, y, sc, now); return; }
     const frame = heroFrame(h, now);
+    const jump = OWN[h.c]?.jump;
+    if (jump && frame >= JUMP_FRAME_BASE && frame < JUMP_FRAME_BASE + jump.frames) {
+      lift = jump.lift[frame - JUMP_FRAME_BASE] * sc;
+    }
     const isRun = frame >= RUN_FRAME_BASE;
     const isLowDash = frame >= LOW_DASH_FRAME_BASE && !isRun;
     const isCombat = frame >= HERO_SPRITE.frames && !isRun;

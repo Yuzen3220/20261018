@@ -55,12 +55,14 @@ function animPortraits(t) {
       const on = c.closest('.on');
       const cyc = Math.floor(t / 140) % 14;
       const hasAttack = !ownReady || (own.frames ?? HERO_SPRITE.frames) >= 13;
-      const f = hasAttack && on && cyc >= 10 ? 10 + Math.min(2, cyc - 10) : Math.floor(t / 230) % 4;
+      const f = ownReady && own.idle ? Math.floor(t / own.idle.ms) % own.idle.frames
+        : hasAttack && on && cyc >= 10 ? 10 + Math.min(2, cyc - 10) : Math.floor(t / 230) % 4;
       // 인게임과 같은 비율로, 발끝을 맞춰 그림 (모든 영웅 키가 같아 보이게 · 칸 안에 들어오게 살짝 줄임)
       const gp = (c.width / HERO_SPRITE.draw) * 0.86, feet = c.height * 0.95;
       if (ownReady) {
         const k = own.scale * gp, D = own.cell * k;
-        g.drawImage(own.img, f * own.cell, 0, own.cell, own.cell, (c.width - D) / 2, feet - (own.feet ?? own.cell - 2) * k, D, D);
+        const cols = own.idle?.cols ?? HERO_SPRITE.frames;
+        g.drawImage(own.img, (f % cols) * own.cell, Math.floor(f / cols) * own.cell, own.cell, own.cell, (c.width - D) / 2, feet - (own.feet ?? own.cell - 2) * k, D, D);
       } else if (heroes.complete) {
         const D = HERO_SPRITE.draw * gp * (HERO_SIZE[c.dataset.char] || 1);
         g.drawImage(heroes, f * HS, C.row * HS, HS, HS, (c.width - D) / 2, feet - D * (46 / 48), D, D);
