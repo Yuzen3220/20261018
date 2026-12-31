@@ -551,7 +551,7 @@ function useSkill(s, h, i) {
         const sg = S.fwd ? 1 : -1, nx = h.x + ux * d * sg, ny = h.y + uy * d * sg;
         if (safeFloor(s.map, nx, ny, R_HERO)) { h.x = nx; h.y = ny; break; }
       }
-      fxPush(s, { k: 'blink', x: ox, y: oy, x2: h.x, y2: h.y, char: h.char, smoke: !!S.smoke, t: S.smoke ? 1.2 : 0.35 });
+      fxPush(s, { k: 'blink', who: h.id, x: ox, y: oy, x2: h.x, y2: h.y, char: h.char, smoke: !!S.smoke, t: S.smoke ? 1.2 : 0.35 });
       if (S.zone) s.zones.push({ id: s.nextId++, x: ox, y: oy, r: S.zone.r, t: S.zone.delay, delayed: S.zone, team: h.team, owner: h.id, look: 'shockzone', life: S.zone.delay });
       if (S.empower) { h.empower = 3; for (const t of foesOf(s, h.team)) if (dist(t, { x: ox, y: oy }) < 80) t.slowT = 1.5; }
       h.inv = Math.max(h.inv, 0.2);
@@ -752,7 +752,7 @@ function updateZones(s, dt) {
       if (z.t <= 0) {
         const D = z.delayed;
         for (const t of foesOf(s, z.team)) if (Math.hypot(t.x - z.x, t.y - z.y) < D.r + t.r) hit(s, t, { dmg: D.dmg, kb: D.kb, el: D.el, ux: t.x - z.x, uy: t.y - z.y, by });
-        fxPush(s, { k: 'thunder', x: z.x, y: z.y, r: D.r, t: 0.5, shake: 7 });
+        fxPush(s, { k: 'thunder', char: by?.char, x: z.x, y: z.y, r: D.r, t: 0.5, shake: 7 });
       }
       continue;
     }
@@ -1912,6 +1912,7 @@ export function snapshot(s) {
       p: Math.floor(h.pct), hp_: h.hitPop > 0 ? r1(h.hitPop) : 0, sk: h.stocks, al: h.alive ? 1 : 0, out: h.out ? 1 : 0,
       fa: r1(Math.max(0, h.fall)), iv: h.inv > 0 ? 1 : 0, mv: h.moving ? 1 : 0, sn: h.stun > 0 ? 1 : 0, fl: h.flash > 0 ? 1 : 0,
       rd: h.moving && Math.abs(h.ivx) > 1 ? Math.sign(h.ivx) : 0, // 달리기 그림 방향 (조준 각도와 별개)
+      ...(h.char === 'archer' && h.chan ? { streamMs: Math.round((h.chan.S.time - h.chan.t) * 1000) } : {}),
       ch: h.chan ? 1 : 0, ds: h.dash ? (h.dash.S.look || 1) : 0, ro: h.roll ? 1 : 0, sp: h.snipe ? 1 : 0, em: h.empower > 0 ? 1 : 0, st: stCode(h),
       cd: h.cds.map(r1), cm: [0, 1, 2, 3].map((i) => r1(cdOf(s, h, i))), dc: h.dashCh, dm: h.dashMax, cb: h.combo.n, mc: h.maxCombo, ko: h.kos, rs: r1(Math.max(0, h.respawn)), bot: h.bot ? 1 : 0,
       ln: Math.hypot(h.kvx, h.kvy) > 380 ? 1 : 0, ob: s.mode === 'story' ? h.b.orbs : 0, sz: r1(h.b.size || 0),

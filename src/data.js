@@ -353,14 +353,11 @@ export const HERO_SHEETS = {
     },
   },
   archer: {
-    file: 'hero_archer_idle.webp', cell: 192, scale: 0.52, feet: 180, smooth: true,
-    idle: { cols: 6, frames: 24, ms: 80 }, bust: { x: 29, y: 45, size: 108 },
-    run: { file: 'hero_archer_run.webp', cell: 192, cols: 4, frames: 16, scale: 0.52, feet: 180, ms: 40 },
-    sprint: { file: 'hero_archer_dash.webp', width: 216, cell: 192, cols: 4, frames: 16,
+    file: 'hero_archer_idle.webp', cell: 160, scale: 0.68, feet: 146, smooth: true,
+    idle: { cols: 8, frames: 48, ms: 60 }, bust: { x: 38, y: 39, size: 88 },
+    run: { file: 'hero_archer_run.webp', cell: 160, cols: 5, frames: 20, scale: 0.68, feet: 146, ms: 30 },
+    sprint: { file: 'hero_archer_dash.webp', cell: 160, cols: 4, frames: 16,
       ms: DASH.time * 1000, trail: 'effects/archer/dash.png', trailWidth: 72, trailHeight: 64 },
-    // 섬광 도약은 순간 이동 후 착지 연출만 재생한다.
-    jump: { file: 'hero_archer_jump.webp', cell: 192, cols: 6, frames: 24, ms: 320,
-      lift: [0, 0, 0, 0, 0, 0, 7, 13, 17, 20, 21, 21, 20, 17, 13, 7, 0, 0, 0, 0, 0, 0, 0, 0] },
   },
   mage: { file: 'hero_mage.png', cell: 104, scale: 0.78 },
   miko: { file: 'hero_miko.png', cell: 104, scale: 0.78 },

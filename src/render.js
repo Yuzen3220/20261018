@@ -2,6 +2,7 @@
 //  원소 아레나 — 화면 그리기 (공허 · 지도 · 캐릭터 · 적 · 아이템 · HUD)
 // ============================================================
 import { TILE, COLS, ROWS, VIEW_W, VIEW_H, CHARS, CHAR_KEYS, ENEMIES, ENEMY_SHEET, BOSSES, CHAPTERS, COLOSSEUM, ITEMS, AUGMENTS, HERO_SPRITE, HERO_SHEETS, HERO_SIZE } from './data.js';
+import { loadSera, drawSera, seraPose, drawSeraThunder } from './sera.js';
 import { Particles, drawShot, drawZone, drawFx, spawnFx, elColor } from './fx.js';
 
 const TAU = Math.PI * 2;
@@ -14,13 +15,11 @@ const TERRAIN = img('arena_terrain.webp');
 const terrainPatterns = new Map();
 const OWN = Object.fromEntries(Object.entries(HERO_SHEETS).map(([k, v]) => [k, { ...v, img: img(v.file),
   sprintImg: v.sprint && img(v.sprint.file), trailImg: v.sprint && img(v.sprint.trail),
-  jumpImg: v.jump && img(v.jump.file), combatImg: v.combat ? img(v.combat.file) : null, runImg: v.run ? img(v.run.file) : null, lowDashImg: v.lowDash ? img(v.lowDash.file) : null }]));
+  combatImg: v.combat ? img(v.combat.file) : null, runImg: v.run ? img(v.run.file) : null, lowDashImg: v.lowDash ? img(v.lowDash.file) : null }]));
 const ready = (i) => i.complete && i.naturalWidth > 0;
 const FONT = '"Black Han Sans", "Noto Sans KR", sans-serif';
 const HS = HERO_SPRITE.size, HD = HERO_SPRITE.draw, PS = HERO_SPRITE.portrait;
 // 기존 0~15, 전투 16~36, 대시/구르기 48~59, 달리기 64~75를 분리한다.
-// 세라의 도약과 대시는 다른 영웅의 전투/구르기와 같은 번호 구간을 사용한다.
-const JUMP_FRAME_BASE = HERO_SPRITE.frames;
 const LOW_DASH_FRAME_BASE = 48;
 const RUN_FRAME_BASE = 64;
 
@@ -282,6 +281,16 @@ export function createRenderer(canvas) {
         case 'hit': if (f.crit) { punch = Math.max(punch, 0.015 * shakeMul); shake = Math.max(shake, 12 * shakeMul); } break; // 치명타: 짧고 또렷한 흔들림
         case 'react': punch = Math.max(punch, 0.02 * shakeMul); break;
         case 'lethal': punch = Math.max(punch, f.hero ? 0.09 : 0.045); slowmo = f.hero ? 0.35 : 0.18; flash = f.hero ? 0.22 : 0.1; flashCol = f.hero ? '#e3f2fd' : '#ffffff'; break;
+        case 'blink':
+          if (f.char === 'archer') {
+            const h = snap.h.find(h => h.id === f.who);
+            if (!h) break;
+            for (const t of [0, 0.3, 0.6]) {
+              ghosts.push({ h, frame: -1, x: f.x + t * (f.x2 - f.x), y: f.y + t * (f.y2 - f.y),
+                lift: t * 15, life: 0.2, max: 0.2, sc: 1 + (h.sz || 0), colored: false });
+            }
+          }
+          break;
         case 'cast': anim.set(f.who, { t: performance.now(), i: f.i, type: f.type, chain: f.chain ?? 0, a: f.a }); break;
         case 'roll': if (OWN[f.char]?.combat || OWN[f.char]?.sprint) anim.set(f.who, { t: performance.now(), i: -1, type: 'roll', a: f.a }); break;
         case 'chapter': banners.push({ text: `${f.ch + 1}장`, sub: f.name, color: '#80d8ff', t: 2.4, max: 2.4 }); break;
@@ -436,9 +445,6 @@ export function createRenderer(canvas) {
       const age = A?.i === -1 ? now - A.t : now % own.sprint.ms;
       return LOW_DASH_FRAME_BASE + clamp(Math.floor(age * own.sprint.frames / own.sprint.ms), 0, own.sprint.frames - 1);
     }
-    if (own?.jump && A?.type === 'blink' && ready(own.jumpImg) && now - A.t < own.jump.ms) {
-      return JUMP_FRAME_BASE + Math.floor(Math.max(0, now - A.t) * own.jump.frames / own.jump.ms);
-    }
     const dashReady = own?.lowDash && ready(own.lowDashImg);
     if (dashReady) {
       const pose = lowDashFrame(h, now, A, own.lowDash);
@@ -483,15 +489,14 @@ export function createRenderer(canvas) {
     const lowFrame = frame - LOW_DASH_FRAME_BASE;
     const runFrame = frame - RUN_FRAME_BASE;
     const sprint = own?.sprint && lowFrame >= 0 && lowFrame < own.sprint.frames && ready(own.sprintImg);
-    const jump = own?.jump && combatFrame >= 0 && combatFrame < own.jump.frames && ready(own.jumpImg);
-    if (sprint || jump) {
-      const clip = sprint ? own.sprint : own.jump;
-      const i = sprint ? lowFrame : combatFrame;
-      const atlas = sprint ? own.sprintImg : own.jumpImg;
+    if (sprint) {
+      const clip = own.sprint;
+      const i = lowFrame;
+      const atlas = own.sprintImg;
       const col = i % clip.cols, row = Math.floor(i / clip.cols);
       const w = clip.width ?? clip.cell, hgt = clip.cell;
       const dw = w * own.scale, dh = hgt * own.scale, top = 12 - own.feet * own.scale;
-      if (sprint && !white && alpha === 1 && ready(own.trailImg)) {
+      if (!white && alpha === 1 && ready(own.trailImg)) {
         const { trailWidth: tw, trailHeight: th } = clip;
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(own.trailImg, col * tw, row * th, tw, th, -dw / 2, top, dw, dh);
@@ -571,10 +576,7 @@ export function createRenderer(canvas) {
     if ((h.ds === 'leap' || h.lp) && A) { const k = clamp((now - A.t) / 300, 0, 1); lift = Math.sin(k * Math.PI) * 60; }
     if (h.wp > 0) { runSince.delete(h.id); drawWarping(h, x, y, sc, now); return; }
     const frame = heroFrame(h, now);
-    const jump = OWN[h.c]?.jump;
-    if (jump && frame >= JUMP_FRAME_BASE && frame < JUMP_FRAME_BASE + jump.frames) {
-      lift = jump.lift[frame - JUMP_FRAME_BASE] * sc;
-    }
+
     const isRun = frame >= RUN_FRAME_BASE;
     const isLowDash = frame >= LOW_DASH_FRAME_BASE && !isRun;
     const isCombat = frame >= HERO_SPRITE.frames && !isRun;
@@ -617,7 +619,11 @@ export function createRenderer(canvas) {
     if (h.em) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.4 + 0.2 * Math.sin(now / 80); ctx.fillStyle = '#9c64ff'; ctx.beginPath(); ctx.ellipse(x, y - 12, 20, 26, 0, 0, TAU); ctx.fill(); ctx.restore(); }
     // 대시 도중 낮은 실루엣과 검 방향을 가리지 않는다 (무적 판정은 시뮬레이션 그대로).
     const blink = h.iv && Math.floor(now / 70) % 2 && !(h.ds && isCombat) && !(h.ro && isLowDash);
-    drawHeroSprite(poseH, frame, x, y, blink ? 0.45 : 1, false, lift, sc);
+    const pose = h.c === 'archer' && seraPose(h, A, now);
+    if (pose) {
+      runSince.delete(h.id);
+      drawSera(ctx, pose, x, y, sc, blink ? 0.45 : 1);
+    } else drawHeroSprite(poseH, frame, x, y, blink ? 0.45 : 1, false, lift, sc);
     if (h.fl) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; drawHeroSprite(poseH, frame, x, y, 0.85, true, lift, sc); ctx.restore(); }
     if (bf.includes('aegis')) {
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
@@ -1117,6 +1123,7 @@ export function createRenderer(canvas) {
     if (snap.t !== lastSnapTime) { lastSnapTime = snap.t; lastSnapT = now; }
     let dt = Math.min(0.05, (now - lastNow) / 1000);
     lastNow = now;
+    if (snap.h.some(h => h.c === 'archer')) loadSera(img);
     ingest(snap, me);
     const rawDt = dt;
     if (slowmo > 0) { slowmo -= dt; dt *= 0.35; } // KO 확정: 입자도 느리게
@@ -1248,10 +1255,10 @@ export function createRenderer(canvas) {
     drawReticle(snap, opt.target, now, dt);
     P.draw(ctx, 'normal');
     const myTeam = snap.h.find((h) => h.id === me)?.tm ?? 1;
-    // 불꽃 투사체는 고유의 주황·황백색 외염을 보존하고 작은 바닥 표식으로 팀을 표시한다.
-    const naturalFire = (sh) => sh[6] === 'fire' && (sh[1] === 'fireball' || sh[1] === 'flame');
+    // 불꽃과 세라의 투사체는 고유색을 보존하고 작은 바닥 표식으로 팀을 표시한다.
+    const naturalColor = (sh) => ['arrow', 'bolt', 'spark'].includes(sh[1]) || sh[6] === 'fire' && (sh[1] === 'fireball' || sh[1] === 'flame');
     const isFoe = (sh) => sh[9] !== undefined ? sh[9] !== myTeam : !!sh[8];
-    for (const sh of snap.s.filter(naturalFire)) {
+    for (const sh of snap.s.filter(naturalColor)) {
       const [,look,x,y,,r]=sh, foe=isFoe(sh);
       ctx.save();ctx.strokeStyle=foe?'#ff6d83':'#80cbff';ctx.globalAlpha=.9;ctx.lineWidth=1.6;
       ctx.beginPath();ctx.ellipse(x,y+Math.max(9,r+3),Math.max(4,r*.76),Math.max(2,r*.29),0,0,TAU);ctx.stroke();ctx.restore();
@@ -1259,7 +1266,7 @@ export function createRenderer(canvas) {
     }
     // 나머지 투사체는 기존 팀별 색상 합성 유지.
     for (const foe of [true, false]) {
-      const list = snap.s.filter((sh) => !naturalFire(sh) && isFoe(sh) === foe);
+      const list = snap.s.filter((sh) => !naturalColor(sh) && isFoe(sh) === foe);
       if (!list.length) continue;
       const L = shotLayer(foe ? 0 : 1);
       L.g.setTransform(1, 0, 0, 1, 0, 0); L.g.globalCompositeOperation = 'source-over'; L.g.globalAlpha = 1;
@@ -1274,7 +1281,11 @@ export function createRenderer(canvas) {
       L.g.fillStyle = foe ? 'rgba(255,40,40,.72)' : 'rgba(40,140,255,.72)'; L.g.fillRect(0, 0, L.c.width, L.c.height);
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(L.c, 0, 0); ctx.restore();
     }
-    for (const f of fxList) if (!behindBodyFx(f) && f.k !== 'pillar') drawFx(ctx, f, now);
+    for (const f of fxList) {
+      if (behindBodyFx(f) || f.k === 'pillar') continue;
+      if (f.k === 'thunder' && f.char === 'archer' && drawSeraThunder(ctx, f)) continue;
+      drawFx(ctx, f, now);
+    }
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; P.draw(ctx, 'add'); ctx.restore();
     for (const t of texts) {
       const k = t.life / t.max;

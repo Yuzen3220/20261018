@@ -261,31 +261,36 @@ export function drawShot(ctx, sh, now, P, dt) {
       trail(0.4, { kind: 'glow', color: '#e1f5fe', vx: 0, vy: 0, life: 0.25, size: 2, drag: 0 });
       break;
     }
-    case 'arrow': case 'ebolt': {
-      const en = look === 'ebolt';
+    case 'arrow': case 'bolt': case 'spark': {
+      // 시트에 고정된 궤적 대신 실제 투사체의 위치·각도에 맞춘다.
+      const heavy = look === 'bolt', rapid = look === 'spark';
+      const len = heavy ? 65 : rapid ? 23 : 36;
+      const width = heavy ? 6 : rapid ? 3 : 4;
+      const gold = rapid && id % 3 === 0 ? '#82eaff' : '#ffcb13';
       ctx.translate(x, yy); ctx.rotate(a);
-      if (en) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, 0, 0, 16, '#ff1744', 0.5); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; }
+      ctx.globalCompositeOperation = 'lighter';
+      glow(ctx, -len * 0.35, 0, len * 0.72, gold, 0.6);
+      ctx.globalAlpha = 1;
+      bolt(ctx, -len, 0, 5, 0, width, 8, 1.6, gold);
+      if (heavy) {
+        bolt(ctx, -len, -4, -4, 2, 7, 9, 1.4, '#9deaff');
+        trail(1.2, { kind: 'spark', color: '#fff59d', vx: rnd(-140, 140), vy: rnd(-140, 140), life: 0.18, size: 2.5 });
+      }
+      ctx.fillStyle = gold;
+      ctx.fillRect(-len * 0.75, -1.5, len * 0.75, 3);
+      ctx.fillStyle = '#fffde7';
+      ctx.fillRect(-len * 0.7, -0.65, len * 0.7, 1.3);
+      ctx.beginPath(); ctx.moveTo(2 * width, 0); ctx.lineTo(-width, -width);
+      ctx.lineTo(0, 0); ctx.lineTo(-width, width); ctx.fill();
+      break;
+    }
+    case 'ebolt': {
+      ctx.translate(x, yy); ctx.rotate(a);
+      ctx.globalCompositeOperation = 'lighter'; glow(ctx, 0, 0, 16, '#ff1744', 0.5); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
       ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-28, 0); ctx.lineTo(-10, 0); ctx.stroke();
-      ctx.strokeStyle = en ? '#bcaaa4' : '#8d5a2b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(7, 0); ctx.stroke();
-      ctx.fillStyle = en ? '#ff5252' : '#eceff1'; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(5, -3.5); ctx.lineTo(5, 3.5); ctx.fill();
-      ctx.fillStyle = en ? '#d32f2f' : '#fff176'; ctx.fillRect(-13, -3, 4, 2); ctx.fillRect(-13, 1, 4, 2);
-      break;
-    }
-    case 'bolt': {
-      trail(1.2, { kind: 'spark', color: '#fff59d', vx: rnd(-140, 140), vy: rnd(-140, 140), life: 0.18, size: 2.5 });
-      ctx.globalCompositeOperation = 'lighter';
-      glow(ctx, x, yy, 30, '#ffe14d', 0.55);
-      ctx.translate(x, yy); ctx.rotate(a);
-      bolt(ctx, -46, 0, 10, 0, 4, 7, 1.6, 'rgba(255,225,77,.85)');
-      ctx.fillStyle = '#fffde7'; ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(4, -5); ctx.lineTo(7, 0); ctx.lineTo(4, 5); ctx.fill();
-      break;
-    }
-    case 'spark': {
-      ctx.globalCompositeOperation = 'lighter';
-      glow(ctx, x, yy, 22, '#ffe14d', 0.45);
-      ctx.translate(x, yy); ctx.rotate(a);
-      bolt(ctx, -22, 0, 12, 0, 6, 4, 1.3, 'rgba(255,215,64,.8)');
-      if (Math.random() < 0.3) { ctx.rotate(rnd(-1, 1)); bolt(ctx, 0, 0, rnd(10, 20), 0, 4, 3, 0.8, 'rgba(255,241,118,.6)'); }
+      ctx.strokeStyle = '#bcaaa4'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(7, 0); ctx.stroke();
+      ctx.fillStyle = '#ff5252'; ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(5, -3.5); ctx.lineTo(5, 3.5); ctx.fill();
+      ctx.fillStyle = '#d32f2f'; ctx.fillRect(-13, -3, 4, 2); ctx.fillRect(-13, 1, 4, 2);
       break;
     }
     case 'shard': case 'spear': {
